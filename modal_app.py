@@ -79,7 +79,9 @@ def everything() -> None:
     run_evals(*WITHOUT_PURCHASES)
 
 
-@app.function(image=image, secrets=keys, timeout=PURCHASES_TIME_LIMIT, cpu=2, memory=4096, retries=0, schedule=modal.Cron("17 15 * * *", timezone="UTC"))
+# Not preemptible: Modal stopped the purchases run twice on 2026-11-28, about two hours in, and started it again from
+# its first eval each time, since its reports only go out when the run ends.
+@app.function(image=image, secrets=keys, timeout=PURCHASES_TIME_LIMIT, cpu=2, memory=4096, retries=0, nonpreemptible=True, schedule=modal.Cron("17 15 * * *", timezone="UTC"))
 def purchases() -> None:
     """Once a day: the cart and checkout evals, each sent three times, one run after another, so a store that gets through
     only some of the time shows as "passed 2 of 3" and not as a pass or a failure by luck. Each eval is a chat of several
