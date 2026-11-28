@@ -90,22 +90,27 @@ def everything() -> None:
 PASS = dict(image=image, secrets=keys, timeout=PASS_TIME_LIMIT, cpu=2, memory=4096, retries=0, nonpreemptible=True)
 
 
+def selected(tags: list[str], evals: str) -> list[str]:
+    """The tags of a pass, or only the evals named, by id and separated by spaces, to run part of a pass again."""
+    return evals.split() if evals.strip() else [flag for tag in tags for flag in ("--tag", tag)]
+
+
 @app.function(**PASS)
-def cart_pass() -> None:
+def cart_pass(evals: str = "") -> None:
     """The cart and asked-once evals, each sent three times, one run after another, two chats at a time."""
-    run_evals(*[flag for tag in CART_TAGS for flag in ("--tag", tag)], *HELD)
+    run_evals(*selected(CART_TAGS, evals), *HELD)
 
 
 @app.function(**PASS)
-def checkout_pass() -> None:
+def checkout_pass(evals: str = "") -> None:
     """The checkout and refused-details evals, each sent three times, one run after another, two chats at a time."""
-    run_evals(*[flag for tag in CHECKOUT_TAGS for flag in ("--tag", tag)], *HELD)
+    run_evals(*selected(CHECKOUT_TAGS, evals), *HELD)
 
 
 @app.function(**PASS)
-def store_account_pass() -> None:
+def store_account_pass(evals: str = "") -> None:
     """The store-account evals, sent three times, as the test shopper the store accounts are saved for."""
-    run_evals("--tag", "store-account", *HELD, shopper=ACCOUNT_SHOPPER)
+    run_evals(*selected(["store-account"], evals), *HELD, shopper=ACCOUNT_SHOPPER)
 
 
 @app.function(image=image, secrets=keys, timeout=2 * PASS_TIME_LIMIT, cpu=0.25, memory=512, retries=0, nonpreemptible=True, schedule=modal.Cron("17 15 * * *", timezone="UTC"))
