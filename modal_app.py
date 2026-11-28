@@ -11,7 +11,8 @@ without Agnost's variable, whatever the secret holds.
 Run by hand:
     modal run modal_app.py::core         # searches, conversations and the judge's own test
     modal run modal_app.py::everything   # the core set, the coverage matrix and the reviewed real asks
-    modal run modal_app.py::purchases    # the cart and checkout evals, one pair per store and supplier, three times each
+    modal run modal_app.py::purchases    # the cart and checkout evals side by side, then the store-account evals, three times each
+    modal run modal_app.py::cart_pass    # only the cart and asked-once evals
 """
 
 import os
@@ -23,27 +24,32 @@ REPO = "https://github.com/tiny-agent-company/commerce-sdk-eve-example.git"
 
 # The evals that walk a purchase to its cart or its checkout step. They run once a day, on their own.
 PURCHASE_TAGS = ["cart", "checkout", "asked-once", "refused-details", "store-account"]
-PURCHASES = [flag for tag in PURCHASE_TAGS for flag in ("--tag", tag)]
 WITHOUT_PURCHASES = [flag for tag in PURCHASE_TAGS for flag in ("--exclude-tag", tag)]
 
 # The store-account evals run as the one test shopper the store test accounts are saved for (evals/lib/store-accounts.ts),
 # in a run of their own, so every other purchase chat stays a shopper of its own with no account anywhere.
 ACCOUNT_SHOPPER = "evals-store-accounts"
 
-# How long the daily purchases run may take, in seconds. Modal stops a function at its time limit, lets one be set to
-# 24 hours at most, and a run it stops reports nothing, since the reports go out when the run ends. So the limit is set
-# well above what the run takes: on 2026-11-26 the 127 evals took 31 minutes sent once and 102 minutes sent three times,
-# six at a time. Since 2026-11-27 no more than two chats run at once (below), which makes the run about three times as
-# long: about five hours. Each run of an eval also has a limit of its own (20 minutes for a cart, 30 for a checkout), so
-# one store that hangs cannot hold the run. Twelve hours leaves room for that. Measure again before adding many more
-# stores, or before raising how often each eval is sent.
-PURCHASES_TIME_LIMIT = 12 * 60 * 60
+# The daily purchases run is three passes. The cart pass (cart and asked-once) and the checkout pass (checkout and
+# refused-details) run side by side, each in its own container with two chats at a time. Once both end, the
+# store-account pass runs alone, as the test shopper, so two sign-ins with the same saved account never overlap.
+CART_TAGS = ["cart", "asked-once"]
+CHECKOUT_TAGS = ["checkout", "refused-details"]
 
-# How many runs of the purchase evals eve holds at once. The three runs of one eval go one after another, never side by
-# side, and no more than two purchase chats run at once in all (evals/lib/one-after-another.ts): a supplier that prices
-# one order at a time made later runs of an eval wait behind the first, and store sign-ins in hosted browsers failed when
-# several ran together (2026-11-27). A run waiting its turn uses nothing, so eve holds a few more than the two that chat.
+# How long one pass may take, in seconds. Modal stops a function at its time limit, lets one be set to 24 hours at most,
+# and a pass it stops reports nothing, since the reports go out when it ends. On 2026-11-28, with two chats at a time in
+# one run, the cart evals took about two hours and the checkout evals about two and a half. Each run of an eval also has
+# a limit of its own (20 minutes for a cart, 30 for a checkout), so one store that hangs cannot hold a pass. Eight hours
+# leaves room for that. The scheduled run waits for its passes, so it gets their limits added up.
+PASS_TIME_LIMIT = 8 * 60 * 60
+
+# How many runs of the purchase evals eve holds at once in one pass. The three runs of one eval go one after another,
+# never side by side, and no more than two chats run at once in a pass (evals/lib/one-after-another.ts): a supplier that
+# prices one order at a time made later runs of an eval wait behind the first (2026-11-27). The sign-in failures once
+# blamed on running several chats came from a per-server cap of Agentcard's own, fixed in #17966. A run waiting its turn
+# uses nothing, so eve holds a few more than the two that chat.
 PURCHASES_HELD_AT_ONCE = 6
+HELD = ["--repeat", "3", "--max-concurrency", str(PURCHASES_HELD_AT_ONCE)]
 
 app = modal.App("buy-evals")
 image = modal.Image.from_registry("node:24-slim", add_python="3.12").apt_install("git", "ca-certificates")
@@ -81,16 +87,39 @@ def everything() -> None:
 
 # Not preemptible: Modal stopped the purchases run twice on 2026-11-28, about two hours in, and started it again from
 # its first eval each time, since its reports only go out when the run ends.
-@app.function(image=image, secrets=keys, timeout=PURCHASES_TIME_LIMIT, cpu=2, memory=4096, retries=0, nonpreemptible=True, schedule=modal.Cron("17 15 * * *", timezone="UTC"))
-def purchases() -> None:
-    """Once a day: the cart and checkout evals, each sent three times, one run after another, so a store that gets through
-    only some of the time shows as "passed 2 of 3" and not as a pass or a failure by luck. Each eval is a chat of several
-    messages with a live store, and a store's own checkout can take minutes to price a cart, so they run apart from the
-    other evals.
+PASS = dict(image=image, secrets=keys, timeout=PASS_TIME_LIMIT, cpu=2, memory=4096, retries=0, nonpreemptible=True)
 
-    No more than two chats run at a time. More at once makes the stores' own checkouts slower, the connection to the chat
-    drop and store sign-ins fail, which then reads as flakiness. See PURCHASES_HELD_AT_ONCE and PURCHASES_TIME_LIMIT
-    above. The store-account evals run last, in a run of their own, as the test shopper the store accounts are saved for."""
-    held = ["--repeat", "3", "--max-concurrency", str(PURCHASES_HELD_AT_ONCE)]
-    run_evals(*PURCHASES, "--exclude-tag", "store-account", *held)
-    run_evals("--tag", "store-account", *held, shopper=ACCOUNT_SHOPPER)
+
+@app.function(**PASS)
+def cart_pass() -> None:
+    """The cart and asked-once evals, each sent three times, one run after another, two chats at a time."""
+    run_evals(*[flag for tag in CART_TAGS for flag in ("--tag", tag)], *HELD)
+
+
+@app.function(**PASS)
+def checkout_pass() -> None:
+    """The checkout and refused-details evals, each sent three times, one run after another, two chats at a time."""
+    run_evals(*[flag for tag in CHECKOUT_TAGS for flag in ("--tag", tag)], *HELD)
+
+
+@app.function(**PASS)
+def store_account_pass() -> None:
+    """The store-account evals, sent three times, as the test shopper the store accounts are saved for."""
+    run_evals("--tag", "store-account", *HELD, shopper=ACCOUNT_SHOPPER)
+
+
+@app.function(image=image, secrets=keys, timeout=2 * PASS_TIME_LIMIT, cpu=0.25, memory=512, retries=0, nonpreemptible=True, schedule=modal.Cron("17 15 * * *", timezone="UTC"))
+def purchases() -> None:
+    """Once a day: the cart and checkout evals, each sent three times, so a store that gets through only some of the time
+    shows as "passed 2 of 3" and not as a pass or a failure by luck. Each eval is a chat of several messages with a live
+    store, and a store's own checkout can take minutes to price a cart, so they run apart from the other evals.
+
+    The cart pass and the checkout pass run side by side, each with two chats at a time; the store-account pass runs once
+    both have ended. Each pass reports to Slack and Braintrust on its own. A pass that breaks does not stop the others."""
+    running = [cart_pass.spawn(), checkout_pass.spawn()]
+    for call in running:
+        try:
+            call.get()
+        except Exception as error:  # noqa: BLE001 - one broken pass must not cost the others their run
+            print(f"a purchases pass broke: {error}")
+    store_account_pass.remote()

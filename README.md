@@ -333,13 +333,14 @@ Run it once a day after 12:00 UTC, so that a follow-up sent in the twelve hours 
 
 ### Scheduled runs on Modal
 
-[`modal_app.py`](modal_app.py) runs the evals on [Modal](https://modal.com): the core set every six hours, the coverage matrix and the reviewed real asks once a day, and the cart and checkout evals once a day in a run of their own, each sent three times, because each is a chat of several messages with a live store. That run took 102 minutes on 2026-11-26 and has six hours before Modal stops it. Since 2026-11-27 its three runs of each eval go one after another and no more than two chats run at once, so it takes about five hours and has twelve. The job that picks the real asks does not run on Modal. Each run checks out the current `main` first, so a merged change is picked up by the next run with no new deploy.
+[`modal_app.py`](modal_app.py) runs the evals on [Modal](https://modal.com): the core set every six hours, the coverage matrix and the reviewed real asks once a day, and the cart and checkout evals once a day in a run of their own, each sent three times, because each is a chat of several messages with a live store. It runs in three passes: the cart pass (cart and asked-once) and the checkout pass (checkout and refused-details) side by side, each in its own container with no more than two chats at a time and each eval's three runs one after another, then the store-account pass alone, so two sign-ins with the same saved account never overlap. Each pass reports on its own, and none can be preempted. On 2026-11-28 the cart evals took about two hours and the checkout evals about two and a half; each pass has eight hours. The job that picks the real asks does not run on Modal. Each run checks out the current `main` first, so a merged change is picked up by the next run with no new deploy.
 
 ```bash
 modal deploy modal_app.py            # once, and again only when modal_app.py changes
 modal run modal_app.py::core         # run the core set now
 modal run modal_app.py::everything   # run the daily set now
-modal run modal_app.py::purchases    # run the cart and checkout evals now, three times each
+modal run modal_app.py::purchases    # run the cart and checkout passes now, then the store-account pass
+modal run modal_app.py::cart_pass    # run one pass alone: cart_pass, checkout_pass or store_account_pass
 ```
 
 The keys live in the Modal secret `buy-evals`: `ANTHROPIC_API_KEY`, `AGENTCARD_CLIENT_ID`, `AGENTCARD_CLIENT_SECRET`, `SLACK_BOT_TOKEN`, `SLACK_EVALS_CHANNEL` and `BRAINTRUST_API_KEY`. Eval chats are not shoppers, so no run on Modal sends anything to Agnost: the runs start without Agnost's variable, whatever the secret holds.
