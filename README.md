@@ -33,7 +33,7 @@ An [eve](https://eve.dev) agent that buys things for its users at real stores wi
 
 | File | What it does |
 |---|---|
-| [`agent/agent.ts`](agent/agent.ts) | Sets the model, `claude-sonnet-5`. |
+| [`agent/agent.ts`](agent/agent.ts) | Sets the model, `claude-sonnet-5`, wrapped in the Commerce SDK's `openPurchaseMiddleware`: while a purchase is open, the model calls `buy` first on every message of the shopper, so a shopper who answers only part of what Agentcard asked is never answered by the model instead. |
 | [`agent/instructions.md`](agent/instructions.md) | The system prompt. The Shopping section tells the agent to pass the shopper's words to `buy`, keep its reply short, and order only after the shopper says yes. |
 | [`agent/tools/buy.ts`](agent/tools/buy.ts) | Wraps the SDK's `buyTool` as an eve tool. It keeps one buy tool per shopper and session, so each chat holds its own cart, and streams product, Vault and approval links to the chat as progress snapshots while the model reads only the final result. It sends Agentcard the shopper's latest message as they typed it, read from the chat, rather than the words the model put in `ask`. |
 | [`agent/instructions/open-purchase.ts`](agent/instructions/open-purchase.ts) | While a purchase is open with Agentcard, tells the model before each call to pass the shopper's message to `buy` before it writes anything, so a shopper answering Agentcard's question is never answered by the model instead. |
