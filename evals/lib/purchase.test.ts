@@ -102,6 +102,9 @@ test("a cart's total is explained by its lines and the charges named, and never 
   assert.match(totalNotExplained({ steps: leftover, cards: [{ price: "$28.49" }, { price: "$30.99" }] as Purchase["cards"] })[0]!, /3\.9 times the card's \$28\.49/);
   // A store price a little above the card's is the store's own answer, not this check's.
   assert.deepEqual(totalNotExplained({ steps: [step("yes", "Best Buy charges $26.60.", one("$26.60", "$29.61", { price_change: { card_price: "$26.45", store_price: "$26.60", heads_up: "" } }), read())], cards: [] }), []);
+  // Macy's, 2026-11-28: the cart carries its -$15.60 in its own discounts, not in a store summary. $30.00 + $12.85 - $15.60.
+  const macys = one("$30.00", "$27.25", { fees: "$12.85", discounts: [{ label: "Sale", amount: "-$15.60", amount_cents: -1560, kind: "discount", code: null }] });
+  assert.deepEqual(totalNotExplained({ steps: [step("yes", "The store's total comes to $27.25.", macys, read())], cards: [] }), []);
   assert.equal(madeOf(6198, [3099]), "2 x $30.99");
   assert.equal(madeOf(1234, [3099, 2099]), null);
 });
