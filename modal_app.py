@@ -32,7 +32,7 @@ ACCOUNT_SHOPPER = "evals-store-accounts"
 
 # The daily purchases run is three passes. The cart pass (cart and asked-once) and the checkout pass (checkout and
 # refused-details) run side by side, each in its own container with two chats at a time. Once both end, the
-# store-account pass runs alone, as the test shopper, so two sign-ins with the same saved account never overlap.
+# store-account pass runs alone, as the test shopper, one chat at a time, so two sign-ins with the same saved account never overlap.
 CART_TAGS = ["cart", "asked-once"]
 CHECKOUT_TAGS = ["checkout", "refused-details"]
 
@@ -51,15 +51,21 @@ PASS_TIME_LIMIT = 8 * 60 * 60
 PURCHASES_HELD_AT_ONCE = 6
 HELD = ["--repeat", "3", "--max-concurrency", str(PURCHASES_HELD_AT_ONCE)]
 
+# The store-account pass runs one chat at a time. All its runs are the one test shopper, and on 2026-11-29 two of its
+# runs side by side ended each other's store sign-in links. So eve holds one run at a time and the evals' own cap on
+# purchase chats (PURCHASE_CHATS_AT_ONCE, evals/lib/one-after-another.ts) is one.
+ONE_AT_A_TIME = ["--repeat", "3", "--max-concurrency", "1"]
+
 app = modal.App("buy-evals")
 image = modal.Image.from_registry("node:24-slim", add_python="3.12").apt_install("git", "ca-certificates")
 keys = [modal.Secret.from_name("buy-evals")]
 
 
-def run_evals(*flags: str, shopper: str | None = None) -> None:
+def run_evals(*flags: str, shopper: str | None = None, chats_at_once: int | None = None) -> None:
     """Checks out main, installs it and runs `eve eval`. An eval that does not pass is reported to Slack and Braintrust by
     the evals themselves (exit code 1), so only a run that breaks fails the function. With `shopper`, every chat of the run
-    is that one test shopper (EVAL_SHOPPER_ID, agent/tools/buy.ts)."""
+    is that one test shopper (EVAL_SHOPPER_ID, agent/tools/buy.ts). With `chats_at_once`, no more purchase chats than that
+    run at once (PURCHASE_CHATS_AT_ONCE); otherwise two."""
     if not os.path.isdir("/evals"):
         subprocess.run(["git", "clone", "--depth", "1", REPO, "/evals"], check=True)
         subprocess.run(["npm", "ci", "--no-audit", "--no-fund"], cwd="/evals", check=True)
@@ -67,6 +73,8 @@ def run_evals(*flags: str, shopper: str | None = None) -> None:
     env = {key: value for key, value in os.environ.items() if not key.startswith("AGNOST_") and key != "EVAL_SHOPPER_ID"}
     if shopper:
         env["EVAL_SHOPPER_ID"] = shopper
+    if chats_at_once is not None:
+        env["PURCHASE_CHATS_AT_ONCE"] = str(chats_at_once)
     result = subprocess.run(["npx", "eve", "eval", "--strict", *flags], cwd="/evals", env=env)
     if result.returncode not in (0, 1):
         raise RuntimeError(f"eve eval broke with exit code {result.returncode}")
@@ -109,8 +117,8 @@ def checkout_pass(evals: str = "") -> None:
 
 @app.function(**PASS)
 def store_account_pass(evals: str = "") -> None:
-    """The store-account evals, sent three times, as the test shopper the store accounts are saved for."""
-    run_evals(*selected(["store-account"], evals), *HELD, shopper=ACCOUNT_SHOPPER)
+    """The store-account evals, sent three times, as the test shopper the store accounts are saved for, one chat at a time."""
+    run_evals(*selected(["store-account"], evals), *ONE_AT_A_TIME, shopper=ACCOUNT_SHOPPER, chats_at_once=1)
 
 
 @app.function(image=image, secrets=keys, timeout=2 * PASS_TIME_LIMIT, cpu=0.25, memory=512, retries=0, nonpreemptible=True, schedule=modal.Cron("17 15 * * *", timezone="UTC"))
