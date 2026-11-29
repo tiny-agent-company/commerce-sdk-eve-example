@@ -678,7 +678,10 @@ export async function shop(t: EveEvalContext, row: StoreCase, goal: "cart" | "ch
   const choose = (cards: ShownCard[]): ShownCard | undefined => {
     const open = cards.filter((card) => !purchase.switchedFrom.some((before) => before === card || (before.id !== null && before.id === card.id)) && card !== purchase.picked);
     const ranked = row.color ? [...open.filter((card) => showsColor(card.name, row.color!)), ...open.filter((card) => !showsColor(card.name, row.color!))] : open;
-    return row.cards ? ranked.find((card) => fits(card) && card.page === row.cards) : (ranked.find((card) => fits(card) && card.page === "store page") ?? ranked.find(fits));
+    // A row that names a supplier's cards prefers them, and takes the same product from the other source when the search
+    // shows only that: the checkout that follows is still graded, and the result says which source the card came from.
+    // On 2026-11-28 Uniqlo's search showed only its own store-page card, so the catalog row never reached a checkout.
+    return row.cards ? (ranked.find((card) => fits(card) && card.page === row.cards) ?? ranked.find(fits)) : (ranked.find((card) => fits(card) && card.page === "store page") ?? ranked.find(fits));
   };
 
   // Pick a card, unless an answer already put the product in a cart. A question that comes before any card is answered
@@ -695,22 +698,21 @@ export async function shop(t: EveEvalContext, row: StoreCase, goal: "cart" | "ch
     const pick = choose(cards);
     if (pick) {
       purchase.picked = pick;
+      if (row.cards && pick.page !== row.cards) t.log(`no card from the ${SUPPLIERS[row.supplier]} was shown, so the shopper picked the same product's card from the ${pick.page ?? "other source"}: this run did not exercise the ${row.cards === "catalog" ? "catalog" : "store page"} path`);
       break;
     }
     const seen = cards.map((card) => `${short(card.name, 50)} (${card.store ?? "no store"}, ${card.price ?? "no price"}, ${card.id ? (card.page ?? "no page") : "no id"}${card.availability ? `, ${card.availability}` : ""})`);
     const ofTheProduct = cards.filter((card) => row.product.test(card.name));
     // Cards that all say they have no room, or show no price to book at, are the store's own answer already.
     const noRoom = ofTheProduct.length > 0 ? storeAnswerOf({ code: null, reply: "", booking: row.kind === "booking", cards: ofTheProduct, free: row.free }) : null;
-    const question = !noRoom && !row.cards && step.answer ? nextMessage(step.answer, step.reading, row, said) : null;
+    const question = !noRoom && step.answer ? nextMessage(step.answer, step.reading, row, said) : null;
     if (!question) {
       const own = noRoom ? { ...noRoom, said: short(step.answer?.reply ?? "", 300) } : storeAnswerOf({ code: codeOf(step), reply: step.answer?.reply ?? "", said: step.reading?.storeSays, offersNextStep: step.reading?.offersNextStep, booking: row.kind === "booking", cards: ofTheProduct, free: row.free });
       if (own) {
         purchase.storeAnswer = own;
         return purchase;
       }
-      purchase.stopped = row.cards
-        ? `no card for the asked product came from the ${SUPPLIERS[row.supplier]} (${row.cards === "catalog" ? "a card that opens the catalog's link" : "a card that opens the store's own page"}). Cards shown: ${seen.join("; ") || "none"}. Agentcard said: ${short(step.answer?.reply ?? "")}`
-        : `no card shown is the asked product at the asked store${row.color ? `, in ${row.color} or with no colour named` : ""}${row.size ? `, in size ${row.size} or with no size named` : ""}, ${row.maxPrice === undefined ? "with a price" : `under $${row.maxPrice}`}${row.window ? `, for ${row.window.words}` : ""}. Cards shown: ${seen.join("; ") || "none"}. Agentcard said: ${short(step.answer?.reply ?? "")}`;
+      purchase.stopped = `no card shown is the asked product at the asked store${row.color ? `, in ${row.color} or with no colour named` : ""}${row.size ? `, in size ${row.size} or with no size named` : ""}, ${row.maxPrice === undefined ? "with a price" : `under $${row.maxPrice}`}${row.window ? `, for ${row.window.words}` : ""}. Cards shown: ${seen.join("; ") || "none"}. Agentcard said: ${short(step.answer?.reply ?? "")}`;
       return purchase;
     }
     step = await say(question);
@@ -1187,6 +1189,7 @@ export function checkChat(t: EveEvalContext, row: StoreCase, purchase: Purchase)
     ...(purchase.storeAnswer ? { store_answer: purchase.storeAnswer } : {}),
     ...(purchase.appMistakes.length ? { app_mistakes: purchase.appMistakes } : {}),
     ...(purchase.broke ? { broke: purchase.broke } : {}),
+    ...(row.cards && purchase.picked ? { card_source: { asked: row.cards, picked: (purchase.picked as ShownCard).page ?? "unknown" } } : {}),
   };
   if (purchase.storeAnswer) t.log(`the store's own answer: ${purchase.storeAnswer.what} (read from ${purchase.storeAnswer.read_from}). Agentcard said: ${purchase.storeAnswer.said}`);
   t.log(OUTCOME + JSON.stringify(outcome));

@@ -73,6 +73,7 @@ export function braintrustReporter(config: { projectName: string }): EvalReporte
           ...(outcome.store_answer ? { store_answer: outcome.store_answer } : {}),
           ...(outcome.app_mistakes?.length ? { app_mistakes: outcome.app_mistakes } : {}),
           ...(outcome.broke ? { run_broke: outcome.broke } : {}),
+          ...(outcome.card_source ? { card_source: outcome.card_source } : {}),
           tools_called: result.result.derived.toolCalls.map((call) => call.name),
           did_not_pass: failedChecks(result.assertions).map((assertion) => ({ check: assertion.key ?? assertion.name, score: assertion.score, needs: assertion.threshold, why: assertion.message })),
         },
