@@ -59,11 +59,14 @@ npm run eval -- --exclude-tag real     # leave out the real asks that failed
 npm run eval -- --tag cart             # can each store put a product in the cart
 npm run eval -- --tag checkout         # does each store get as far as the checkout step
 npm run eval -- --tag asked-once       # is a shopper who said what they want asked again
-npm run eval -- --tag store-account    # does Agentcard sign in with the shopper's own account at a store that needs one
+EVAL_SHOPPER_ID=evals-store-accounts PURCHASE_CHATS_AT_ONCE=1 npm run eval -- --tag store-account --max-concurrency 1
+                                       # does Agentcard sign in with the shopper's own account at a store that needs one
 npm run eval -- --tag refused-details  # is a shopper told which contact detail a booking refused, and why
 npm run eval:purchases       # every cart and checkout eval three times, as the daily run sends them
 npm run eval -- --verbose    # also print the products and Agentcard's reply for each eval
 ```
+
+The store-account evals need `EVAL_SHOPPER_ID=evals-store-accounts`: the store test accounts are saved for that one test shopper. Without it, each chat is a new shopper with no saved account, so a store's sign-in is graded as "no test account at this store". Run them one chat at a time: they all share that shopper, and two at once end each other's sign-in links.
 
 | File | What it covers |
 |---|---|
