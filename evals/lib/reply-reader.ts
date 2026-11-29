@@ -295,11 +295,11 @@ export const modelCardsReader: CardsReader = async (ask, cards) => {
     model: anthropic("claude-sonnet-5"),
     output: Output.object({
       schema: z.object({
-        fit: z.array(z.number().int()).describe("The numbers of the cards that are exactly what the shopper asked for: the product, in the count, pack, size or amount their words name. Empty when none is."),
+        fit: z.array(z.number().int()).describe("The numbers of the cards that are exactly what the shopper asked for: the product, in the colour, count, pack, size or amount their words name. Empty when none is."),
         closest: z.number().int().nullable().describe("The number of the card closest to what the shopper asked for, when none fits exactly; null when none is even close."),
       }),
     }),
-    system: "You read product cards a shopping search showed, against what the shopper asked for, as the shopper would choose among them. Read each card's name for its product, count, pack, size and amount. A pack of several is not one of them, and one is not a pack. Judge only by what the card's name says.",
+    system: "You read product cards a shopping search showed, against what the shopper asked for, as the shopper would choose among them. Read each card's name for its product, colour, count, pack, size and amount. A pack of several is not one of them, and one is not a pack. A colour the name states is that colour: Blackberry or Heather Black is not black. A name that states no colour or no size can still be it, since those are then choices on its page. Judge only by what the card's name says.",
     prompt: `What the shopper asked for: ${ask}\n\nThe cards:\n${cards.map((card, index) => `${index + 1}. ${card.name} | ${card.store ?? "no store"} | ${card.price ?? "no price"}`).join("\n")}`,
   });
   const valid = (n: number) => n >= 1 && n <= cards.length;
