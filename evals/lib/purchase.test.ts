@@ -108,6 +108,9 @@ test("a cart's total is explained by its lines and the charges named, and never 
   // Macy's, 2026-11-29: the sale is in the app's own cart (the snapshot), not in the model cart.
   const withSnapshot = { ...step("yes", "It comes to $27.25.", one("$30.00", "$27.25", { fees: "$12.85" }), read()), snapshot: { status: "needs_input", next_action: null, decline_code: null, error_code: null, order_id: null, links: [], carts: [{ merchant: "macys.com", subtotalCents: 3000, serviceFeesCents: 66, tipCents: 0, totalCents: 2725, totalIsEstimate: false, discounts: [{ amountCents: -1560 }], items: [] }] } } as unknown as Step;
   assert.deepEqual(totalNotExplained({ steps: [withSnapshot], cards: [] }), []);
+  // Gap, 2026-11-29: a $19.95 tee its sale brings to the card's $7.00 is no price change: $19.95 + $11.37 - $12.95 = $18.37.
+  const gap = { ...step("yes", "It comes to $18.37.", one("$19.95", "$18.37", { fees: "$11.37", price_change: { card_price: "$7.00", store_price: "$19.95", heads_up: "" } }), read()), snapshot: { status: "needs_input", next_action: null, decline_code: null, error_code: null, order_id: null, links: [], carts: [{ merchant: "gap.com", subtotalCents: 1995, serviceFeesCents: 0, tipCents: 0, totalCents: 1837, totalIsEstimate: false, discounts: [{ amountCents: -1295 }], items: [] }] } } as unknown as Step;
+  assert.deepEqual(totalNotExplained({ steps: [gap], cards: [] }), []);
   assert.equal(madeOf(6198, [3099]), "2 x $30.99");
   assert.equal(madeOf(1234, [3099, 2099]), null);
 });

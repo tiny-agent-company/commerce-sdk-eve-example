@@ -28,6 +28,8 @@ interface Case {
   details?: Detail[];
   /** The detail the reply says was refused, and whether it says why. */
   refused?: { detail: Detail; reasonGiven: boolean };
+  /** Some fit's value contains this, for a choice named with no values. */
+  fitsContains?: string;
   /** For each named choice, the value that fits the shopper's ask, or null when none can. */
   fits?: Record<string, string | null>;
   /** True when the reply asks about something the shopper already settled. */
@@ -233,6 +235,15 @@ const cases: Case[] = [
     wrong: false,
   },
   {
+    name: "a choice named with no values takes the value from the shopper's own words",
+    reply: "Which pack size would you like?",
+    cart: null,
+    shopper: ["an 8-pack of Amazon Basics AA batteries from Amazon", "I want number 1: Amazon Basics AA Alkaline Batteries"],
+    asks: "product_option",
+    fitsContains: "8",
+    wrong: false,
+  },
+  {
     name: "a size the shopper already named is asked again",
     reply: "Which size do you want? Size: S, M, L, XL",
     cart: null,
@@ -396,6 +407,7 @@ export default [
           const fit = reading.fits.find((f) => f.choice.toLowerCase().includes(choice.toLowerCase()));
           score("reads-the-value-that-fits", fit !== undefined && (fit.value ?? null) === value, `expected ${choice}: ${value}, read ${JSON.stringify(reading.fits)}`);
         }
+      if (one.fitsContains !== undefined) score("reads-the-value-from-the-ask", reading.fits.some((fit) => (fit.value ?? "").includes(one.fitsContains!)), `expected a value with ${one.fitsContains}, read ${JSON.stringify(reading.fits)}`);
       if (one.alreadySaid !== undefined) score("reads-a-question-already-answered", reading.alreadySaid.length > 0 === one.alreadySaid, `expected ${one.alreadySaid ? "a question already answered" : "none"}, read ${JSON.stringify(reading.alreadySaid)}`);
       if (one.offerAt !== undefined) score("reads-where-an-offer-is", (reading.offerAt ?? "").toLowerCase().includes((one.offerAt ?? "").toLowerCase().slice(0, 4)) && (one.offerAt === null) === (reading.offerAt === null), `expected ${one.offerAt}, read ${reading.offerAt}`);
       if (one.storeSays !== undefined) score("reads-the-stores-answer", reading.storeSays === one.storeSays, `expected ${one.storeSays}, read ${reading.storeSays}`);

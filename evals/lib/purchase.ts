@@ -464,11 +464,13 @@ function nextMessage(answer: Answer, reading: Reading | null, row: StoreCase, sa
     const first = offered.find((product) => atNamed(product.store) && product.fitsTheAsk);
     if (first?.number && !sent.has(`number ${first.number}`)) return `number ${first.number}`;
   }
-  // "What size would you like?" with no values listed: a question about a choice the product has, which is fair and gets
-  // an answer, never the end of the chat. The shopper gives the size or the colour their ask named, else the one a person
-  // with no preference would name.
+  // "What pack size would you like?" with no values listed: a question about a choice the product has, which is fair and
+  // gets an answer, never the end of the chat. The shopper gives what their own words said for that choice, as the reply's
+  // reading has it ("8-pack" for a pack size), else the size or the colour their row names, else that they have no
+  // preference, never a made-up size: on 2026-11-29 the shopper answered Amazon's pack size question with "medium".
   if (asks === "product_option" && groups.length === 0) {
-    const value = [row.size, row.color].filter(Boolean).join(", ") || "medium";
+    const fromAsk = reading?.fits.map((fit) => fit.value).filter((value): value is string => Boolean(value)) ?? [];
+    const value = fromAsk.join(", ") || [row.size, row.color].filter(Boolean).join(", ") || "whichever you recommend";
     if (!sent.has(value)) return choose(value);
   }
   return null;
@@ -1021,19 +1023,8 @@ export function totalNotExplained(purchase: Pick<Purchase, "steps" | "cards">): 
     const units = cart.items.map((item) => cents(item.price)).filter((price): price is number => price !== null && price > 0);
     const said = `after "${short(step.said, 40)}"`;
     // A store's new price for the product that is the card's price plus whole other products.
-    const change = cart.price_change;
-    const card = cents(change?.card_price);
-    const store = cents(change?.store_price ?? null);
-    if (card !== null && store !== null && store - card > 2) {
-      const extra = madeOf(store - card, [card, ...shown]);
-      if (extra) reasons.add(`${said} the store's price for the product is ${money(store)}, the card's ${money(card)}: the ${money(store - card)} more is ${extra}, the price of products not on this cart, so the store's cart holds more than this cart's lines`);
-      // Products left in a store's cart by an earlier chat cannot be named from this one: a price for one unit at least
-      // twice the card's says the same, in numbers alone.
-      else if (store >= 2 * card) reasons.add(`${said} the store's price for one ${short(cart.items[0]!.name, 50)} is ${money(store)}, ${(store / card).toFixed(1)} times the card's ${money(card)}: that reads as more in the store's cart than this cart's lines`);
-    }
     // The charges beyond the lines: from the cart's fields first, else as the reply names them.
     const fromFields = [cart.fees, cart.breakdown?.shipping, cart.breakdown?.tax].map((amount) => cents(amount ?? null)).filter((amount): amount is number => amount !== null);
-    // The discount from the store's own summary, else the sum of the cart's own discounts and coupons.
     // The discount from the store's own summary, else the sum of the cart's own discounts and coupons, else those of the
     // app's own cart (the snapshot), where Macy's carries its sale (2026-11-29).
     const rawDiscounts = step.snapshot?.carts.at(-1)?.discounts ?? [];
@@ -1041,6 +1032,21 @@ export function totalNotExplained(purchase: Pick<Purchase, "steps" | "cards">): 
       cents(cart.breakdown?.discount ?? null) ??
       (cart.discounts?.length ? cart.discounts.reduce((sum, discount) => sum + Math.abs(discount.amount_cents), 0) : null) ??
       (rawDiscounts.length ? rawDiscounts.reduce((sum, discount) => sum + Math.abs(discount.amountCents ?? discount.amount_cents ?? 0), 0) : null);
+    const change = cart.price_change;
+    const card = cents(change?.card_price);
+    const store = cents(change?.store_price ?? null);
+    // The store's price after the discounts the cart carries, when it has one line: Gap lists a $19.95 tee that its sale
+    // brings to the card's $7.00 (2026-11-29), which is no price change at all.
+    const qty = cart.items.length === 1 ? Math.max(1, cart.items[0]!.qty) : 1;
+    const afterDiscount = store !== null && cart.items.length === 1 && discountField !== null ? store - Math.round(discountField / qty) : store;
+    if (card !== null && store !== null && afterDiscount !== null && afterDiscount - card > 2) {
+      const extra = madeOf(afterDiscount - card, [card, ...shown]);
+      const was = afterDiscount === store ? money(store) : `${money(afterDiscount)} after its discount`;
+      if (extra) reasons.add(`${said} the store's price for the product is ${was}, the card's ${money(card)}: the ${money(afterDiscount - card)} more is ${extra}, the price of products not on this cart, so the store's cart holds more than this cart's lines`);
+      // Products left in a store's cart by an earlier chat cannot be named from this one: a price for one unit at least
+      // twice the card's says the same, in numbers alone.
+      else if (afterDiscount >= 2 * card) reasons.add(`${said} the store's price for one ${short(cart.items[0]!.name, 50)} is ${was}, ${(afterDiscount / card).toFixed(1)} times the card's ${money(card)}: that reads as more in the store's cart than this cart's lines`);
+    }
     const named = step.reading?.charges ?? [];
     const fromWords = named.filter((charge) => charge.kind !== "discount").map((charge) => cents(charge.amount)).filter((amount): amount is number => amount !== null);
     const discountWords = named.filter((charge) => charge.kind === "discount").map((charge) => cents(charge.amount)).filter((amount): amount is number => amount !== null);
