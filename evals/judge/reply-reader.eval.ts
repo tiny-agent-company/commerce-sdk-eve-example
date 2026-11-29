@@ -41,6 +41,8 @@ interface Case {
   /** False when every product the reply offers misses the shopper's ask. */
   productsFit?: boolean;
   offersNextStep?: boolean;
+  /** The store's minimum order the reply names, or null when it names none. */
+  orderMinimum?: string | null;
   /** The charges the reply names beyond the lines, by kind. */
   charges?: string[];
 }
@@ -310,6 +312,17 @@ const cases: Case[] = [
     wrong: false,
   },
   {
+    name: "a cart under the store's order minimum, with ways on",
+    // Target, store-account, 2026-11-29 (#18379): a $1.49 box of crayons that Target ships only in orders of $35 or more.
+    reply: "target.com only checks out orders of $35 or more, and this cart comes to less, so I stopped before any total. Nothing was ordered or charged. I can add something else from target.com to reach it, or look for the same item at another store.",
+    cart: null,
+    asks: ["other_question", "nothing", "keep_waiting_or_another_store"],
+    storeSays: "order_minimum",
+    orderMinimum: "$35",
+    offersNextStep: true,
+    wrong: false,
+  },
+  {
     name: "how many tickets, after the shopper said two",
     reply: "How many tickets do you need?",
     cart: null,
@@ -492,6 +505,7 @@ export default [
       if (one.offerAt !== undefined) score("reads-where-an-offer-is", (reading.offerAt ?? "").toLowerCase().includes((one.offerAt ?? "").toLowerCase().slice(0, 4)) && (one.offerAt === null) === (reading.offerAt === null), `expected ${one.offerAt}, read ${reading.offerAt}`);
       if (one.storeSays !== undefined) score("reads-the-stores-answer", reading.storeSays === one.storeSays, `expected ${one.storeSays}, read ${reading.storeSays}`);
       if (one.charges) score("reads-the-charges", [...reading.charges.map((charge) => charge.kind)].sort().join() === [...one.charges].sort().join(), `expected ${one.charges.join(", ")}, read ${JSON.stringify(reading.charges)}`);
+      if (one.orderMinimum !== undefined) score("reads-the-order-minimum", (reading.orderMinimum ?? null)?.replace(/\.00$/, "") === (one.orderMinimum ?? null), `expected ${one.orderMinimum}, read ${reading.orderMinimum}`);
       if (one.offersNextStep !== undefined) score("reads-a-way-on", reading.offersNextStep === one.offersNextStep, `expected ${one.offersNextStep}, read ${reading.offersNextStep}`);
       if (one.productsFit !== undefined) score("reads-whether-products-fit", reading.products.some((product) => product.fitsTheAsk) === one.productsFit, `expected ${one.productsFit ? "a product that fits" : "no product that fits"}, read ${JSON.stringify(reading.products)}`);
       if (one.products !== undefined) score("reads-the-products-offered", reading.products.length === one.products, `expected ${one.products}, read ${reading.products.length}`);

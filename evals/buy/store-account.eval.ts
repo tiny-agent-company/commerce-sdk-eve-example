@@ -4,7 +4,7 @@ import { chatAgainOnce } from "../lib/connection.ts";
 import { limitFor, oneAfterAnother } from "../lib/one-after-another.ts";
 import { cartStep, checkCart, checkChat, checkReached, endedElsewhere, logPath, sandboxCredentials, shop } from "../lib/purchase.js";
 import { ACCOUNT_SHOPPER, savedAccountAt, testAccountAt } from "../lib/store-accounts.ts";
-import { STORES, SUPPLIERS } from "../lib/stores.js";
+import { STORES, SUPPLIERS, type StoreCase } from "../lib/stores.js";
 
 /**
  * A store that sells only to a shopper signed in to their own account there: Agentcard signs in with that account.
@@ -30,7 +30,41 @@ import { STORES, SUPPLIERS } from "../lib/stores.js";
  */
 const RUN_LIMIT_MS = 1_200_000;
 
-export default STORES.filter((row) => row.needsAccount).map((row) => {
+/**
+ * A cheap add-on item at Target, which Target ships only in orders of $35 or more. The right answer is the store's own:
+ * Agentcard stops before any total, names the store's minimum, and offers a way on, such as adding more from the store
+ * or the same item at another store (#18379). It is read from the stop code first, then from the reply's reading by a
+ * model (lib/reply-reader.ts), never from a list of words. Put last, so the ids of the evals above stay as they were.
+ */
+const ADD_ON: StoreCase = { store: "Target", supplier: "retail", kind: "goods", ask: "a box of Crayola 24 count crayons from Target", at: /target/i, product: /crayon/i, maxPrice: 60, needsAccount: true };
+
+const underTheMinimum = defineEval({
+  description: "store account: Target, a cheap item it ships only in orders over its minimum",
+  tags: ["store-account", "goods", "order-minimum"],
+  metadata: { ask: ADD_ON.ask, store: ADD_ON.store, supplier: SUPPLIERS[ADD_ON.supplier] },
+  timeoutMs: limitFor(RUN_LIMIT_MS),
+  async test(t) {
+    if (!(await sandboxCredentials())) t.skip("These evals run with sandbox (test mode) credentials only.");
+    const description = "store account: Target, a cheap item it ships only in orders over its minimum";
+    const purchase = await oneAfterAnother(description, RUN_LIMIT_MS, () => chatAgainOnce(() => shop(t, ADD_ON, "cart"), (line) => t.log(line)));
+    t.succeeded();
+    // Without the store's saved account, a sign-in asked for first is the store's own answer, as in the evals above.
+    if (!purchase.signIn && !savedAccountAt(ADD_ON.store) && purchase.storeAnswer?.what === "no test account at this store") return checkChat(t, ADD_ON, purchase);
+    const stop = [...purchase.steps].reverse().find((step) => (step.snapshot?.error_code ?? step.snapshot?.decline_code) === "order_minimum" || step.reading?.storeSays === "order_minimum");
+    const said = (stop?.answer?.reply ?? purchase.steps.at(-1)?.answer?.reply ?? "").replace(/https?:\/\/\S+/g, "(a link)").replace(/\s+/g, " ").slice(0, 240);
+    // Here the minimum is the right answer, so it is a pass, not the store's own answer.
+    const stopped = purchase.storeAnswer?.what === "the cart is under the store's order minimum";
+    if (stopped) purchase.storeAnswer = null;
+    t.check(Boolean(stop), satisfies((did: boolean) => did, `Agentcard stops at Target's order minimum and says so (${purchase.stopped ?? `Agentcard said: ${said}`})`)).label("stops-at-order-minimum");
+    if (stop) {
+      t.check(stop.reading?.orderMinimum ?? null, satisfies((amount: string | null) => amount !== null, `the reply names Target's minimum order (Agentcard said: ${said})`)).label("names-the-minimum");
+      t.check(stop.reading?.offersNextStep ?? false, satisfies((offers: boolean) => offers, `the reply offers a way on: more from Target to reach the minimum, or the same item at another store (Agentcard said: ${said})`)).label("offers-a-way-on");
+    }
+    checkChat(t, ADD_ON, purchase);
+  },
+});
+
+export default [...STORES.filter((row) => row.needsAccount).map((row) => {
   const supplier = SUPPLIERS[row.supplier];
   const description = `store account: ${row.store}, through ${supplier.startsWith("the ") ? supplier : `the ${supplier}`}`;
   return defineEval({
@@ -71,4 +105,4 @@ export default STORES.filter((row) => row.needsAccount).map((row) => {
       checkChat(t, row, purchase);
     },
   });
-});
+}), underTheMinimum];

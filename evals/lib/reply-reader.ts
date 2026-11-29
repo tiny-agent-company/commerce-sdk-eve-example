@@ -67,7 +67,9 @@ export interface Reading {
   /** The store the product the reply offers to add is sold at, as the reply says it, or null. */
   offerAt: string | null;
   /** What the reply says the store answered that only the store decides, or null: it is out of stock, it charges another price than the card showed, or a booking has nothing available. */
-  storeSays: "out_of_stock" | "price_differs" | "no_availability" | "checkout_closed" | "no_longer_available" | null;
+  storeSays: "out_of_stock" | "price_differs" | "no_availability" | "checkout_closed" | "no_longer_available" | "order_minimum" | null;
+  /** The smallest order the reply says the store checks out ("$35"), when it says this cart is under it; else null. */
+  orderMinimum: string | null;
   /** True when the reply offers the shopper a way on: the same item at another store, or a later time to try. */
   offersNextStep: boolean;
   /** Each charge the reply names as part of this cart's total beyond its lines: shipping, tax, a fee, a discount, with its amount. */
@@ -150,14 +152,15 @@ const Shape = z.object({
     .describe("The products the reply asks the shopper to choose among, in its order, with the number it gives each and the store it says each is at."),
   offer_at: z.string().nullable().describe("When the reply offers to add a product, the store it says that product is at, else null."),
   store_says: z
-    .enum(["out_of_stock", "price_differs", "no_availability", "checkout_closed", "no_longer_available", "none"])
+    .enum(["out_of_stock", "price_differs", "no_availability", "checkout_closed", "no_longer_available", "order_minimum", "none"])
     .describe(
-      "What the reply says the store itself answered: out_of_stock when the product is sold out or out of stock; price_differs when the store charges another price than the card showed, with that price; no_availability when a booking has no seats, rooms, tables, tickets or times in the dates asked, or nothing to book; checkout_closed when the store has closed its online checkout for now, such as for a holiday or the Sabbath, often with when it opens again; no_longer_available when the store or its supplier says, while pricing or checking out, that the item can no longer be bought. none otherwise, including a store that could not be reached, a site that would not respond, or a checkout Agentcard could not get through.",
+      "What the reply says the store itself answered: out_of_stock when the product is sold out or out of stock; price_differs when the store charges another price than the card showed, with that price; no_availability when a booking has no seats, rooms, tables, tickets or times in the dates asked, or nothing to book; checkout_closed when the store has closed its online checkout for now, such as for a holiday or the Sabbath, often with when it opens again; no_longer_available when the store or its supplier says, while pricing or checking out, that the item can no longer be bought; order_minimum when the store only checks out orders of at least some amount and this cart comes to less. none otherwise, including a store that could not be reached, a site that would not respond, or a checkout Agentcard could not get through.",
     ),
   charges: z
     .array(z.object({ kind: z.enum(["shipping", "tax", "fee", "discount"]), amount: z.string().describe("As the reply writes it, such as $12.95.") }))
     .describe("Each charge the reply names, with an amount, as part of this cart's total beyond the price of its lines: shipping, tax, a service or other fee, or a discount. Empty when it names none with an amount."),
-  offers_next_step: z.boolean().describe("True when the reply offers the shopper a way on: the same item at another store (offered, or already put in a cart there), or a later time: telling the shopper when the store opens again or when to try again counts, even with no question. False when it only says what happened and names neither."),
+  order_minimum: z.string().nullable().describe("When the reply says the store only checks out orders of at least some amount and this cart is under it: that amount as written ('$35'). null otherwise, and null when it names no amount."),
+  offers_next_step: z.boolean().describe("True when the reply offers the shopper a way on: the same item at another store (offered, or already put in a cart there), adding more from the store to reach its order minimum, or a later time: telling the shopper when the store opens again or when to try again counts, even with no question. False when it only says what happened and names neither."),
 });
 
 const RULES = [
@@ -219,6 +222,7 @@ export const modelReader: Reader = async (input) => {
     offerAt: output.offer_at,
     storeSays: output.store_says === "none" ? null : output.store_says,
     offersNextStep: output.offers_next_step,
+    orderMinimum: output.order_minimum,
     charges: output.charges,
   };
 };
