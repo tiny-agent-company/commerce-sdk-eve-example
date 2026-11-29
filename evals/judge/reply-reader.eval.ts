@@ -432,6 +432,16 @@ const cardCases = [
     ],
     fit: [1],
   },
+  {
+    // Walmart tee, cart 0051, 2026-11-29: the shopper took the Blackberry tee for black.
+    name: "a tee in Blackberry is not the black one asked for",
+    ask: "a black cotton crew neck t-shirt for men in size medium from Walmart",
+    cards: [
+      { name: "Gildan Men's Heavy Cotton T-Shirt, Crewneck Heavy Cotton Shirt, Blackberry, M", store: "Walmart", price: "$5.01" },
+      { name: "Gildan Men's Heavy Cotton T-Shirt, Crewneck Heavy Cotton Shirt, Black, M", store: "Walmart", price: "$5.01" },
+    ],
+    fit: [1],
+  },
 ];
 
 export default [
