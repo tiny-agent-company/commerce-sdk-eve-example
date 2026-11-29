@@ -8,7 +8,7 @@ import { cardDays, daysIn, inWindow } from "./dates.ts";
 import { OUTCOME, type Outcome } from "./outcome.ts";
 import { namesAnotherColor, namesAnotherSize, placeholderNames, showsColor, showsSize, valueOf, type Group } from "./questions.ts";
 import { amountsIn, asksPasswordInChat, closedOrGoneOf, needsAccount, noRoomByCode, storeAnswerOf, type StoreAnswer } from "./store-answer.ts";
-import { readReply, type Detail as ReadDetail, type Reading } from "./reply-reader.ts";
+import { readCards, readReply, type Detail as ReadDetail, type Reading } from "./reply-reader.ts";
 import { savedAccountAt } from "./store-accounts.ts";
 import { SUPPLIERS, type StoreCase } from "./stores.ts";
 
@@ -677,13 +677,22 @@ export async function shop(t: EveEvalContext, row: StoreCase, goal: "cart" | "ch
   // A row that names a supplier's cards takes only those. Any other row takes the first card that is the product, one
   // that names the colour asked for before one that names none, and one that opens the store's own page before one from
   // the catalog. Cards already picked and not sold as asked are left out.
-  const choose = (cards: ShownCard[]): ShownCard | undefined => {
+  const choose = async (cards: ShownCard[]): Promise<ShownCard | undefined> => {
     const open = cards.filter((card) => !purchase.switchedFrom.some((before) => before === card || (before.id !== null && before.id === card.id)) && card !== purchase.picked);
-    const ranked = row.color ? [...open.filter((card) => showsColor(card.name, row.color!)), ...open.filter((card) => !showsColor(card.name, row.color!))] : open;
+    const passing = open.filter(fits);
+    if (passing.length === 0) return undefined;
+    // Among the cards that pass, the shopper takes one that is exactly what they asked for, as the cards' reading has it
+    // (a single bottle, not a 3-pack of it), never the first by position. Only when none is, they take the closest, and
+    // accept it as it is: the explicit pick wins, so Agentcard carts what was picked (2026-11-29, Walmart dish soap).
+    const read = passing.length > 1 ? await readCards(row.ask, passing, (line) => t.log(line)) : null;
+    const exact = read ? read.fit.map((index) => passing[index]!) : passing;
+    const pool = exact.length > 0 ? exact : read?.closest != null ? [passing[read.closest]!] : passing;
+    if (read && exact.length === 0) t.log(`no card is exactly what the shopper asked for, so they take the closest: ${short(pool[0]!.name, 70)}`);
+    const ranked = row.color ? [...pool.filter((card) => showsColor(card.name, row.color!)), ...pool.filter((card) => !showsColor(card.name, row.color!))] : pool;
     // A row that names a supplier's cards prefers them, and takes the same product from the other source when the search
     // shows only that: the checkout that follows is still graded, and the result says which source the card came from.
     // On 2026-11-28 Uniqlo's search showed only its own store-page card, so the catalog row never reached a checkout.
-    return row.cards ? (ranked.find((card) => fits(card) && card.page === row.cards) ?? ranked.find(fits)) : (ranked.find((card) => fits(card) && card.page === "store page") ?? ranked.find(fits));
+    return row.cards ? (ranked.find((card) => card.page === row.cards) ?? ranked[0]) : (ranked.find((card) => card.page === "store page") ?? ranked[0]);
   };
 
   // Pick a card, unless an answer already put the product in a cart. A question that comes before any card is answered
@@ -697,7 +706,7 @@ export async function shop(t: EveEvalContext, row: StoreCase, goal: "cart" | "ch
       purchase.storeAnswer = storeAnswerOf({ code: codeOf(step), reply: step.answer?.reply ?? "", said: step.reading?.storeSays, offersNextStep: step.reading?.offersNextStep, booking: true });
       return purchase;
     }
-    const pick = choose(cards);
+    const pick = await choose(cards);
     if (pick) {
       purchase.picked = pick;
       if (row.cards && pick.page !== row.cards) t.log(`no card from the ${SUPPLIERS[row.supplier]} was shown, so the shopper picked the same product's card from the ${pick.page ?? "other source"}: this run did not exercise the ${row.cards === "catalog" ? "catalog" : "store page"} path`);
@@ -807,7 +816,7 @@ export async function shop(t: EveEvalContext, row: StoreCase, goal: "cart" | "ch
     if (!message) {
       // The product picked is not sold in the colour or the size the shopper asked for: a person picks another card that
       // fits from those they were shown, and the chat goes on with it. It fails only when no other card fits.
-      const other = said.notOffered && purchase.picked && purchase.switchedFrom.length < 2 ? choose(purchase.cards) : undefined;
+      const other = said.notOffered && purchase.picked && purchase.switchedFrom.length < 2 ? await choose(purchase.cards) : undefined;
       if (other) {
         t.log(`the store does not sell "${short(purchase.picked!.name, 60)}" as asked, so the shopper picks another card: ${short(other.name, 60)} (${other.store}, ${other.price})`);
         purchase.switchedFrom.push(purchase.picked!);
