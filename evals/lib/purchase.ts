@@ -87,6 +87,8 @@ interface Cart {
   breakdown?: { subtotal: string; shipping: string | null; tax: string | null; discount: string | null };
   /** Set when the store charges another price than the card the shopper picked showed. */
   price_change?: { card_price: string; store_price: string | null; heads_up: string };
+  /** The discounts and coupons inside `total`, each negative (Commerce SDK 0.35.0). */
+  discounts?: { label: string; amount: string; amount_cents: number; kind: "discount" | "coupon"; code: string | null }[];
 }
 
 /** The buy tool's answer as the model reads it. */
@@ -1029,7 +1031,8 @@ export function totalNotExplained(purchase: Pick<Purchase, "steps" | "cards">): 
     }
     // The charges beyond the lines: from the cart's fields first, else as the reply names them.
     const fromFields = [cart.fees, cart.breakdown?.shipping, cart.breakdown?.tax].map((amount) => cents(amount ?? null)).filter((amount): amount is number => amount !== null);
-    const discountField = cents(cart.breakdown?.discount ?? null);
+    // The discount from the store's own summary, else the sum of the cart's own discounts and coupons.
+    const discountField = cents(cart.breakdown?.discount ?? null) ?? (cart.discounts?.length ? cart.discounts.reduce((sum, discount) => sum + Math.abs(discount.amount_cents), 0) : null);
     const named = step.reading?.charges ?? [];
     const fromWords = named.filter((charge) => charge.kind !== "discount").map((charge) => cents(charge.amount)).filter((amount): amount is number => amount !== null);
     const discountWords = named.filter((charge) => charge.kind === "discount").map((charge) => cents(charge.amount)).filter((amount): amount is number => amount !== null);
