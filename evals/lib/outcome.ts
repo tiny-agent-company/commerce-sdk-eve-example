@@ -32,6 +32,11 @@ export interface Outcome {
   app_mistakes?: { said: string; reply: string }[];
   /** Why the chat's connection could not be kept, when it dropped twice. */
   broke?: string;
+  /**
+   * For a row that names a supplier's cards: which source it asked for, and which source the card the shopper picked
+   * came from. They differ when the search showed only the other source's card for the product.
+   */
+  card_source?: { asked: string; picked: string };
 }
 
 /** The checks that are about the example chat app's own behaviour, by label. Everything else is about Agentcard. */
