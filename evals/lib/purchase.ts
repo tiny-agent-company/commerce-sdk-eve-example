@@ -404,7 +404,10 @@ function nextMessage(answer: Answer, reading: Reading | null, row: StoreCase, sa
   };
 
   // A choice the product has, such as a size or a taco's filling: from the answer's `choice` field, else as the reply
-  // lists it. The shopper gives the value that fits their ask ("Jet Black" for black), else the first that can be had.
+  // lists it. The shopper gives one of the values offered, as the reply's reading has it: the one that fits their ask
+  // ("Jet Black" for black), else, when their ask does not settle the choice, one they take saying they don't mind which.
+  // Never a value the reading did not choose: on 2026-11-29 Amazon asked "Which pack size?" and the shopper answered
+  // "Small", the first value of a choice the reading had named another way.
   // A shopper who asked for a colour or a size takes no other: when none of the values fits it, they have nothing to
   // answer here, and pick another card that fits instead (see `shop`). Choices nobody could answer, such as several with
   // placeholders for names, are not answered: the chat ends there, with that as its reason (lib/questions.ts).
@@ -414,17 +417,22 @@ function nextMessage(answer: Answer, reading: Reading | null, row: StoreCase, sa
     const required = groups.filter((group) => group.required);
     const answering = required.length > 0 ? required : groups.slice(0, 1);
     const values: string[] = [];
+    let minds = true;
     for (const group of answering) {
-      const fit = reading?.fits.find((one) => one.choice.toLowerCase() === group.name.toLowerCase());
+      const fits = reading?.fits ?? [];
+      const fit = fits.find((one) => one.choice.toLowerCase() === group.name.toLowerCase()) ?? (answering.length === 1 && fits.length === 1 ? fits[0] : undefined);
       if (fit && fit.value === null) {
         said.cannot = `the product the shopper picked is not offered as they asked for ${group.name}: the store lists ${group.options.map(valueOf).slice(0, 8).join(", ") || "nothing that can be had"}. Agentcard said: ${short(reply, 200)}`;
         said.notOffered = true;
         return null;
       }
-      const value = fit?.value ?? group.options.map(valueOf).find((one) => one && !tried.has(one));
-      if (value) values.push(value);
+      // With no reading at all, the first value that can be had, as one who doesn't mind which.
+      const value = fit ? fit.value : reading ? null : (group.options.map(valueOf).find((one) => one && !tried.has(one)) ?? null);
+      if (!value) continue;
+      values.push(value);
+      if (!fit?.settled) minds = false;
     }
-    const message = values.join(", ");
+    const message = values.length === 0 ? "" : minds ? values.join(", ") : `${values.join(", ")} is fine, I don't mind which`;
     if (message && !tried.has(message)) return give(message);
   }
   // The address read back: "Is it 1 Ferry Plz, San Francisco, CA 94111? Say yes, or send me the right address."

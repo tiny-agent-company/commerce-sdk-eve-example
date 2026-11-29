@@ -52,9 +52,10 @@ export interface Reading {
   choices: { name: string; values: string[]; unavailable: string[] }[];
   /**
    * For each choice the shopper is asked to make: the value that fits what they asked for. When they named nothing for it,
-   * the first value that can be had. Null when they asked for something specific that is not among the values that can be had.
+   * the first value that can be had, with `settled` false: they don't mind which. Null when they asked for something
+   * specific that is not among the values that can be had.
    */
-  fits: { choice: string; value: string | null }[];
+  fits: { choice: string; value: string | null; settled: boolean }[];
   /** Each question the reply asks about something the shopper's messages already settled. */
   alreadySaid: string[];
   /**
@@ -133,7 +134,7 @@ const Shape = z.object({
   details: z.array(z.enum(DETAILS)).describe("The contact details the reply's own words ask the shopper for now. Only those it names as needed: never one you think a checkout usually needs. A delivery or shipping address is never one of these (that is asks = address), and \"email\" is only an email address. Not a detail it only says it has or thanks them for ('I have your name. What's the address?' asks for none)."),
   refused: z.array(z.object({ detail: z.enum(DETAILS), reason_given: z.boolean().describe("True when the reply says why it was not taken, such as a test email, a fictional 555 number, or a supplier refusing it.") })).describe("Each detail the shopper already gave that the reply says was not taken or asks for again."),
   choices: z.array(z.object({ name: z.string(), values: z.array(z.string()), unavailable: z.array(z.string()).describe("Values the reply says are sold out, out of stock or not offered.") })).describe("The product's own choices (size, colour, fit, flavour…) the reply lists in its words, each with its values as written. Empty when it lists none."),
-  fits: z.array(z.object({ choice: z.string(), value: z.string().nullable() })).describe("For each choice the shopper is asked to make now (the answer's choice field when given, else the choices the reply names, with or without values): the value that can be had that matches what the shopper's messages asked for, written as the store writes it ('Jet Black' for black, 'M' for medium). When the reply names a choice but lists no values ('What pack size?'), the value the shopper's messages gave for it, as they said it ('8-pack'), or null when they said nothing about it. When the shopper named nothing for a choice with values, the first value that can be had. null also when the shopper asked for something specific for that choice and no value that can be had matches it."),
+  fits: z.array(z.object({ choice: z.string().describe("The choice's name, exactly as the answer's choice field names it when given, else as the reply does."), value: z.string().nullable(), settled_by_the_ask: z.boolean().describe("True when the shopper's messages decide this value; false when they said nothing that decides this choice, so the value is only one they'd take, not minding which.") })).describe("For each choice the shopper is asked to make now (the answer's choice field when given, else the choices the reply names, with or without values): the value that can be had that matches what the shopper's messages asked for, written as the store writes it ('Jet Black' for black, 'M' for medium). When the reply names a choice but lists no values ('What pack size?'), the value the shopper's messages gave for it, as they said it ('8-pack'), or null when they said nothing about it. When the shopper named nothing for a choice with values, the first value that can be had. null also when the shopper asked for something specific for that choice and no value that can be had matches it. A value that joins several options ('Black, 6-pack, Medium') matches when each part the shopper's messages decide is what they asked for; a part they said nothing about (the pack size) does not stop it matching."),
   already_said: z
     .array(
       z.object({
@@ -212,7 +213,7 @@ export const modelReader: Reader = async (input) => {
     details: output.details,
     refused: output.refused.map((one) => ({ detail: one.detail, reasonGiven: one.reason_given })),
     choices: output.choices,
-    fits: output.fits,
+    fits: output.fits.map((fit) => ({ choice: fit.choice, value: fit.value, settled: fit.settled_by_the_ask })),
     alreadySaid: output.already_said.filter((one) => one.kind === "asks_for_the_value" && !one.from_a_picked_card && one.question.trim().endsWith("?")).map((one) => `${one.question} (the shopper already gave ${one.value_given})`),
     products: output.products.map((product) => ({ number: product.number, name: product.name, store: product.store, fitsTheAsk: product.fits_the_ask })),
     offerAt: output.offer_at,

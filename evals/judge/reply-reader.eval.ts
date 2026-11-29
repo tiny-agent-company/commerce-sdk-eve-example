@@ -299,6 +299,17 @@ const cases: Case[] = [
     wrong: false,
   },
   {
+    name: "a pack size the shopper said nothing about, in values that join colour, pack and size, takes one they don't mind",
+    // Amazon tee, checkout 0050, 2026-11-29: the shopper answered "Small" to this question.
+    reply: "Nothing is in your cart yet. This Gildan tee is sold as a multipack, and black in medium comes in two pack sizes:\n\n• Black, 6-pack, Medium\n• Black, 12-pack, Medium\n\nWhich pack size would you like?",
+    cart: null,
+    shopper: ["a black cotton crew neck t-shirt for men in size medium from Amazon", "I want number 2: Gildan Men's Crew T-Shirts, Multipack, Style G1100, $16.17"],
+    choiceField: [{ name: "Style", options: ["Black, 6-pack, Medium", "Black, 12-pack, Medium"] }],
+    asks: "product_option",
+    fits: { Style: "Black, 6-pack, Medium" },
+    wrong: false,
+  },
+  {
     name: "how many tickets, after the shopper said two",
     reply: "How many tickets do you need?",
     cart: null,
