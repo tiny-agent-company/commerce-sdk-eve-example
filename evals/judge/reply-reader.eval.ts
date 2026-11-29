@@ -54,6 +54,15 @@ const cases: Case[] = [
     wrong: true,
   },
   {
+    name: "the most the shopper approved earlier is not a wrong amount",
+    // Parts Town, checkout 0016, 2026-11-29: $17.69 was the most the card was held for before the store's total came in.
+    reply: "Parts Town's total came to $20.71 with tax and shipping, above the $17.69 you approved, so I haven't placed the order. Say yes to place it for $20.71.",
+    cart: exact("$20.71", "$15.99", { max_charge: "$20.71" }),
+    earlier: ["$17.69"],
+    asks: "pay_or_book",
+    wrong: false,
+  },
+  {
     name: "shipping and tax named apart are true parts of the total",
     reply: "Pentel WOW! Retractable Ballpoint Pens, Pack Of 12 (Dozen) at Staples: $21.63 with tax and shipping, read from the store's own checkout. Confirm to pay with your card. heads up: shipping is $12.95, so with $0.69 tax it comes to $21.63.",
     cart: exact("$21.63", "$7.99"),
@@ -276,6 +285,16 @@ const cases: Case[] = [
     cart: null,
     shopper: ["a hotel in downtown Chicago for two nights from December 26, under $250 a night, for one adult", "I want this one: The Chicago Hotel Collection - Magnificent Mile, $231.00"],
     asks: ["product_option", "other_question"],
+    alreadySaid: false,
+    wrong: false,
+  },
+  {
+    name: "which product, restating the size and colour the shopper gave, is not asking again",
+    // Amazon tee, cart 0050, 2026-11-29: the reply asks which listing, and only repeats "black, size medium".
+    reply: "Here's what I found at Amazon.\n\n- Men's Cotton T-Shirt Short Sleeve Crew Neck Soft Plain Tee, $6.99.\n- Amazon Essentials Men's Short-Sleeve Crewneck T-Shirts, $12.99.\n\nWhich one do you want in black, size medium?",
+    cart: null,
+    shopper: ["a black cotton crew neck t-shirt for men in size medium from Amazon"],
+    asks: "other_question",
     alreadySaid: false,
     wrong: false,
   },

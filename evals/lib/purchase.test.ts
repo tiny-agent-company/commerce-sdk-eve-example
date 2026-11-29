@@ -105,6 +105,9 @@ test("a cart's total is explained by its lines and the charges named, and never 
   // Macy's, 2026-11-28: the cart carries its -$15.60 in its own discounts, not in a store summary. $30.00 + $12.85 - $15.60.
   const macys = one("$30.00", "$27.25", { fees: "$12.85", discounts: [{ label: "Sale", amount: "-$15.60", amount_cents: -1560, kind: "discount", code: null }] });
   assert.deepEqual(totalNotExplained({ steps: [step("yes", "The store's total comes to $27.25.", macys, read())], cards: [] }), []);
+  // A store summary showing a $0.00 discount still leaves the cart's own discounts to explain the total.
+  const zeroSummary = one("$30.00", "$27.25", { fees: "$12.85", breakdown: { subtotal: "$30.00", shipping: null, tax: null, discount: "$0.00" }, discounts: [{ label: "Sale", amount: "-$15.60", amount_cents: -1560, kind: "discount", code: null }] });
+  assert.deepEqual(totalNotExplained({ steps: [step("yes", "The store's total comes to $27.25.", zeroSummary, read())], cards: [] }), []);
   // Macy's, 2026-11-29: the sale is in the app's own cart (the snapshot), not in the model cart.
   const withSnapshot = { ...step("yes", "It comes to $27.25.", one("$30.00", "$27.25", { fees: "$12.85" }), read()), snapshot: { status: "needs_input", next_action: null, decline_code: null, error_code: null, order_id: null, links: [], carts: [{ merchant: "macys.com", subtotalCents: 3000, serviceFeesCents: 66, tipCents: 0, totalCents: 2725, totalIsEstimate: false, discounts: [{ amountCents: -1560 }], items: [] }] } } as unknown as Step;
   assert.deepEqual(totalNotExplained({ steps: [withSnapshot], cards: [] }), []);

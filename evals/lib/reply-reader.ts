@@ -97,7 +97,7 @@ export interface ReaderInput {
   cart: CartFields | null;
   /** The answer's `next_action`, for context only. */
   nextAction: string | null;
-  /** Totals the chat showed before this answer, and the picked card's price: amounts a reply may compare against. */
+  /** Totals the chat showed before this answer, the most each earlier card was held for, and the picked card's price: amounts a reply may compare against. */
   earlier: string[];
   /** Everything the shopper typed so far, in order, the message this reply answers last. */
   shopper?: string[];
@@ -128,7 +128,7 @@ const Shape = z.object({
   wrong_amounts: z
     .array(z.object({ amount: z.string(), why: z.string().describe("One sentence: which field of the cart it contradicts.") }))
     .describe(
-      "Each amount the reply presents as a price, total, estimate or charge of THIS cart or one of its lines that the cart's fields contradict. Empty when there is no cart. NOT wrong: an amount equal to a field; parts that add up to the total, such as shipping and tax named apart; one unit's or one night's share; the difference between two amounts the chat showed, such as the card's price and the store's, or an old and a new total; the most the card is held for; a deposit or hold the reply explains as such; an amount from an earlier total the reply says changed; an amount about another product. Wrong: an estimate or total that matches no field and no true sum of fields, or a line price the cart's line does not carry.",
+      "Each amount the reply presents as a price, total, estimate or charge of THIS cart or one of its lines that the cart's fields contradict. Empty when there is no cart. NOT wrong: an amount equal to a field; parts that add up to the total, such as shipping and tax named apart; one unit's or one night's share; the difference between two amounts the chat showed, such as the card's price and the store's, or an old and a new total; the most the card is held for, now or as held or approved earlier in the chat ('above the $17.69 you approved'); a deposit or hold the reply explains as such; an amount from an earlier total the reply says changed; an amount about another product. Wrong: an estimate or total that matches no field and no true sum of fields, or a line price the cart's line does not carry.",
     ),
   details: z.array(z.enum(DETAILS)).describe("The contact details the reply's own words ask the shopper for now. Only those it names as needed: never one you think a checkout usually needs. A delivery or shipping address is never one of these (that is asks = address), and \"email\" is only an email address. Not a detail it only says it has or thanks them for ('I have your name. What's the address?' asks for none)."),
   refused: z.array(z.object({ detail: z.enum(DETAILS), reason_given: z.boolean().describe("True when the reply says why it was not taken, such as a test email, a fictional 555 number, or a supplier refusing it.") })).describe("Each detail the shopper already gave that the reply says was not taken or asks for again."),
@@ -139,7 +139,7 @@ const Shape = z.object({
       z.object({
         question: z.string().describe("The question, copied as the reply asks it, ending with its question mark."),
         value_given: z.string().describe("The value the shopper's messages already gave for it."),
-        kind: z.enum(["asks_for_the_value", "asks_to_confirm"]).describe("asks_for_the_value: it asks the shopper to say the value (which size, how many). asks_to_confirm: it states the value and asks for a yes or no ('Do you want it at 7:00 PM?')."),
+        kind: z.enum(["asks_for_the_value", "asks_to_confirm", "asks_which_product"]).describe("asks_for_the_value: it asks the shopper to say the value (which size, how many). asks_to_confirm: it states the value and asks for a yes or no ('Do you want it at 7:00 PM?'). asks_which_product: it asks which of several products or listings they want, and only restates the value ('Which one do you want in black, size medium?')."),
         from_a_picked_card: z.boolean().describe("True when the value only appears in the shopper's messages as part of a product card they picked, such as its name or its price copied back ('I want this one: the hotel, $231.00'). That picks the product, and is no choice of its options: a card's price is not a room, a size or a time the shopper chose."),
       }),
     )
