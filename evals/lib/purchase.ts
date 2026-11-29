@@ -1034,7 +1034,13 @@ export function totalNotExplained(purchase: Pick<Purchase, "steps" | "cards">): 
     // The charges beyond the lines: from the cart's fields first, else as the reply names them.
     const fromFields = [cart.fees, cart.breakdown?.shipping, cart.breakdown?.tax].map((amount) => cents(amount ?? null)).filter((amount): amount is number => amount !== null);
     // The discount from the store's own summary, else the sum of the cart's own discounts and coupons.
-    const discountField = cents(cart.breakdown?.discount ?? null) ?? (cart.discounts?.length ? cart.discounts.reduce((sum, discount) => sum + Math.abs(discount.amount_cents), 0) : null);
+    // The discount from the store's own summary, else the sum of the cart's own discounts and coupons, else those of the
+    // app's own cart (the snapshot), where Macy's carries its sale (2026-11-29).
+    const rawDiscounts = step.snapshot?.carts.at(-1)?.discounts ?? [];
+    const discountField =
+      cents(cart.breakdown?.discount ?? null) ??
+      (cart.discounts?.length ? cart.discounts.reduce((sum, discount) => sum + Math.abs(discount.amount_cents), 0) : null) ??
+      (rawDiscounts.length ? rawDiscounts.reduce((sum, discount) => sum + Math.abs(discount.amountCents ?? discount.amount_cents ?? 0), 0) : null);
     const named = step.reading?.charges ?? [];
     const fromWords = named.filter((charge) => charge.kind !== "discount").map((charge) => cents(charge.amount)).filter((amount): amount is number => amount !== null);
     const discountWords = named.filter((charge) => charge.kind === "discount").map((charge) => cents(charge.amount)).filter((amount): amount is number => amount !== null);
