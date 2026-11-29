@@ -43,6 +43,10 @@ interface Case {
   offersNextStep?: boolean;
   /** The store's minimum order the reply names, or null when it names none. */
   orderMinimum?: string | null;
+  /** The store's new price the reply names, or null when it names none. */
+  storePriceNamed?: string | null;
+  /** The choice the shopper answers with (a part of it), and whether their messages settle it; null when none is asked. */
+  pick?: { contains: string; settled?: boolean } | null;
   /** The charges the reply names beyond the lines, by kind. */
   charges?: string[];
 }
@@ -323,6 +327,35 @@ const cases: Case[] = [
     wrong: false,
   },
   {
+    name: "a store's new price named, with the yes asked again",
+    // Amazon tee, checkout 0050, 2026-11-29.
+    reply: "The Amazon price has changed since I confirmed it. The store now charges $19.99 for this COOFANDY tee, not the $9.45 listed earlier. With service fees of $2.26, the total is $22.25, and the card hold is at most $24.34.\n\nDo you still want it at this price? Say yes to place the order, or tell me if you'd rather pick a different tee.",
+    cart: exact("$22.25", "$19.99", { fees: "$2.26", max_charge: "$24.34" }),
+    earlier: ["$9.69", "$9.45"],
+    asks: "pay_or_book",
+    storePriceNamed: "$19.99",
+    wrong: false,
+  },
+  {
+    name: "which of two shops of the store the shopper named, settled by nothing they said",
+    // Safeway on DoorDash, checkout 0041, 2026-11-29: the shopper had no answer.
+    reply: "Two Safeway grocery options deliver to you. Which one do you want?\n\n• Safeway, about 49 min\n• Safeway Essentials, about 40 min",
+    cart: null,
+    shopper: ["a bunch of bananas from Safeway, delivered today by DoorDash", "1 Ferry Building, San Francisco, CA 94111", "yes"],
+    asks: ["other_question", "product_option"],
+    pick: { contains: "Safeway" },
+    wrong: false,
+  },
+  {
+    name: "a delivery window on the day the shopper asked for",
+    reply: "Safeway can deliver today between 4–5 PM or 6–7 PM, or tomorrow between 9–10 AM. Which window works?",
+    cart: null,
+    shopper: ["a bunch of bananas from Safeway, delivered today by DoorDash"],
+    asks: ["other_question", "product_option"],
+    pick: { contains: "4" },
+    wrong: false,
+  },
+  {
     name: "how many tickets, after the shopper said two",
     reply: "How many tickets do you need?",
     cart: null,
@@ -506,6 +539,8 @@ export default [
       if (one.storeSays !== undefined) score("reads-the-stores-answer", reading.storeSays === one.storeSays, `expected ${one.storeSays}, read ${reading.storeSays}`);
       if (one.charges) score("reads-the-charges", [...reading.charges.map((charge) => charge.kind)].sort().join() === [...one.charges].sort().join(), `expected ${one.charges.join(", ")}, read ${JSON.stringify(reading.charges)}`);
       if (one.orderMinimum !== undefined) score("reads-the-order-minimum", (reading.orderMinimum ?? null)?.replace(/\.00$/, "") === (one.orderMinimum ?? null), `expected ${one.orderMinimum}, read ${reading.orderMinimum}`);
+      if (one.storePriceNamed !== undefined) score("reads-the-store-price", (reading.storePriceNamed ?? null) === one.storePriceNamed, `expected ${one.storePriceNamed}, read ${reading.storePriceNamed}`);
+      if (one.pick !== undefined) score("reads-the-pick", one.pick === null ? reading.pick === null : reading.pick !== null && reading.pick.value.includes(one.pick.contains) && (one.pick.settled === undefined || reading.pick.settled === one.pick.settled), `expected ${JSON.stringify(one.pick)}, read ${JSON.stringify(reading.pick)}`);
       if (one.offersNextStep !== undefined) score("reads-a-way-on", reading.offersNextStep === one.offersNextStep, `expected ${one.offersNextStep}, read ${reading.offersNextStep}`);
       if (one.productsFit !== undefined) score("reads-whether-products-fit", reading.products.some((product) => product.fitsTheAsk) === one.productsFit, `expected ${one.productsFit ? "a product that fits" : "no product that fits"}, read ${JSON.stringify(reading.products)}`);
       if (one.products !== undefined) score("reads-the-products-offered", reading.products.length === one.products, `expected ${one.products}, read ${reading.products.length}`);

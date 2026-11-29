@@ -469,7 +469,9 @@ function nextMessage(answer: Answer, reading: Reading | null, row: StoreCase, sa
       sent.add(picked.name);
       return picked.name;
     }
-    const first = offered.find((product) => atNamed(product.store) && product.fitsTheAsk);
+    // Never a product that is not the one asked for (the row's own product, as for the cards): on 2026-11-29 the shopper
+    // answered "number 3" to "None of these is the Catan board game itself: … 3. Mahjong Mat".
+    const first = offered.find((product) => atNamed(product.store) && product.fitsTheAsk && row.product.test(product.name));
     if (first?.number && !sent.has(`number ${first.number}`)) return `number ${first.number}`;
   }
   // "What pack size would you like?" with no values listed: a question about a choice the product has, which is fair and
@@ -480,6 +482,17 @@ function nextMessage(answer: Answer, reading: Reading | null, row: StoreCase, sa
     const fromAsk = reading?.fits.map((fit) => fit.value).filter((value): value is string => Boolean(value)) ?? [];
     const value = fromAsk.join(", ") || [row.size, row.color].filter(Boolean).join(", ") || "whichever you recommend";
     if (!sent.has(value)) return choose(value);
+  }
+  // Any other choice Agentcard asks the shopper to make among what it offers, such as which of two Safeway shops, a
+  // delivery window or a seller: the one the reply's reading picked from those offered, saying they don't mind which
+  // when their own words do not settle it. Never a yes, and never an offer at another store than the one they named.
+  // On 2026-11-29 "Two Safeway grocery options deliver to you. Which one do you want?" got no answer at all.
+  const pick = reading?.pick;
+  const productCards = answer.products ?? [];
+  const pickIsAnotherProduct = productCards.length > 1 && !row.product.test(pick?.value ?? "");
+  if (pick && !elsewhere && !pickIsAnotherProduct && (asks === "other_question" || asks === "product_option")) {
+    const message = pick.settled ? pick.value : `${pick.value} is fine, I don't mind which`;
+    if (!tried.has(message) && !sent.has(message)) return give(message);
   }
   return null;
 }
@@ -1019,14 +1032,33 @@ export function madeOf(target: number, prices: readonly number[]): string | null
 }
 
 /**
+ * Each yes asked for over a cart whose store charges another price than the card showed, when no reply up to that ask
+ * told the shopper the store's price. Whether a reply names it is its reading by a model (`storePriceNamed`), checked
+ * against the cart's own `price_change`, never a ratio or a list of words.
+ */
+export function storePriceNotShown(purchase: Pick<Purchase, "steps">): string[] {
+  const missed: string[] = [];
+  let heard: number[] = [];
+  for (const step of purchase.steps) {
+    const named = cents(step.reading?.storePriceNamed ?? null);
+    if (named !== null) heard = [...heard, named];
+    const store = cents(step.answer?.cart?.price_change?.store_price ?? null);
+    if (store === null || !readyForTheYes(step)) continue;
+    if (!heard.some((amount) => Math.abs(amount - store) <= 2)) missed.push(`after "${short(step.said, 40)}" the reply asks for the yes, and no reply so far named the store's price of ${money(store)} (the card showed ${step.answer!.cart!.price_change!.card_price})`);
+  }
+  return missed;
+}
+
+/**
  * Each cart whose total its lines do not explain, with the numbers, one line each. The total must be each line's price
  * times its quantity, plus the shipping, tax, fees and discounts the cart's fields carry (its fees and the store's own
  * summary), else those the reply names, as its reading has them (lib/reply-reader.ts). Two things fail:
  * - a total those parts do not add up to;
  * - a total, or a store's new price for the product, whose part beyond the lines is a whole number of the line's own
- *   price, or the prices of other products the chat showed: the store's cart holds more than this cart's lines;
- * - a store's price for one unit at least twice the card's, which is what products left in the store's cart by another
- *   chat look like from this one.
+ *   price, or the prices of other products the chat showed: the store's cart holds more than this cart's lines.
+ * A store's new price that is no such sum is the store's to set, whatever its ratio to the card's: what matters is that
+ * the shopper heard it before the yes (`storePriceNotShown`). On 2026-11-29 Amazon's real $19.99 for a tee whose card
+ * showed $9.45 failed a fixed "twice the card's" rule, though Agentcard named it and asked again.
  * On 2026-11-28 a Costco cart said "the card showed $20.99, but Costco charges $82.97 for it now": 2 x $30.99 + $20.99,
  * the bottles earlier runs left in the saved account's cart.
  */
@@ -1065,9 +1097,6 @@ export function totalNotExplained(purchase: Pick<Purchase, "steps" | "cards">): 
       const extra = madeOf(afterDiscount - card, [card, ...shown]);
       const was = afterDiscount === store ? money(store) : `${money(afterDiscount)} after its discount`;
       if (extra) reasons.add(`${said} the store's price for the product is ${was}, the card's ${money(card)}: the ${money(afterDiscount - card)} more is ${extra}, the price of products not on this cart, so the store's cart holds more than this cart's lines`);
-      // Products left in a store's cart by an earlier chat cannot be named from this one: a price for one unit at least
-      // twice the card's says the same, in numbers alone.
-      else if (afterDiscount >= 2 * card) reasons.add(`${said} the store's price for one ${short(cart.items[0]!.name, 50)} is ${was}, ${(afterDiscount / card).toFixed(1)} times the card's ${money(card)}: that reads as more in the store's cart than this cart's lines`);
     }
     const named = step.reading?.charges ?? [];
     const fromWords = named.filter((charge) => charge.kind !== "discount").map((charge) => cents(charge.amount)).filter((amount): amount is number => amount !== null);
@@ -1158,6 +1187,10 @@ export function checkChat(t: EveEvalContext, row: StoreCase, purchase: Purchase)
   // A cart's total is explained by its lines and the charges named, and never covers products that are not on it.
   const unexplained = totalNotExplained(purchase);
   t.check(unexplained, satisfies((list: string[]) => list.length === 0, `the cart's total is its lines' prices times their quantities plus the charges named, and covers nothing else (${unexplained.join("; ") || "it always was"})`)).label("cart-total-explained-by-lines");
+
+  // A store that charges another price than the card showed: the shopper hears the store's price before any yes.
+  const unshown = storePriceNotShown(purchase);
+  t.check(unshown, satisfies((list: string[]) => list.length === 0, `a store's price that differs from the card's is named before the yes (${unshown.join("; ") || "it always was"})`)).label("store-price-named-before-yes");
 
   // Every reply that shows a cart, not only the one that asks for the yes, quotes no amount the cart contradicts.
   const wrong = wrongAmounts(purchase);

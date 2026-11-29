@@ -68,6 +68,14 @@ export interface Reading {
   offerAt: string | null;
   /** What the reply says the store answered that only the store decides, or null: it is out of stock, it charges another price than the card showed, or a booking has nothing available. */
   storeSays: "out_of_stock" | "price_differs" | "no_availability" | "checkout_closed" | "no_longer_available" | "order_minimum" | null;
+  /**
+   * When the reply asks the shopper to choose one of several offered choices of any kind (shops, delivery windows,
+   * sellers, products, times, a product's options): the one the shopper answers with, as the reply writes it, and whether
+   * their messages settle it. Null when it asks no such choice, or every choice goes against what they asked.
+   */
+  pick: { value: string; settled: boolean } | null;
+  /** The price the reply says the store now charges for the product, when it says it differs from the card's; else null. */
+  storePriceNamed: string | null;
   /** The smallest order the reply says the store checks out ("$35"), when it says this cart is under it; else null. */
   orderMinimum: string | null;
   /** True when the reply offers the shopper a way on: the same item at another store, or a later time to try. */
@@ -148,7 +156,7 @@ const Shape = z.object({
     )
     .describe("Each question that asks the shopper to choose or give a value their messages already gave, such as a size they named or how many tickets they asked for. Leave out every sentence that is not a question, every question that asks the shopper to confirm a choice they made, and every question about something they asked for that the reply says cannot be had."),
   products: z
-    .array(z.object({ number: z.number().int().nullable(), name: z.string(), store: z.string().nullable(), fits_the_ask: z.boolean().describe("False when the reply says this product is not in the colour, size or other thing the shopper's messages asked for, or offers it in another one.") }))
+    .array(z.object({ number: z.number().int().nullable(), name: z.string(), store: z.string().nullable(), fits_the_ask: z.boolean().describe("False when the reply says this product is not what the shopper's messages asked for ('None of it is a Monopoly board game'), or not in the colour, size or other thing they asked for, or offers it in another one.") }))
     .describe("The products the reply asks the shopper to choose among, in its order, with the number it gives each and the store it says each is at."),
   offer_at: z.string().nullable().describe("When the reply offers to add a product, the store it says that product is at, else null."),
   store_says: z
@@ -159,6 +167,14 @@ const Shape = z.object({
   charges: z
     .array(z.object({ kind: z.enum(["shipping", "tax", "fee", "discount"]), amount: z.string().describe("As the reply writes it, such as $12.95.") }))
     .describe("Each charge the reply names, with an amount, as part of this cart's total beyond the price of its lines: shipping, tax, a service or other fee, or a discount. Empty when it names none with an amount."),
+  pick: z
+    .object({
+      value: z.string().describe("One of the offered choices, copied as the reply writes it."),
+      settled_by_the_ask: z.boolean().describe("True when the shopper's messages decide this choice; false when they said nothing that decides it, so they don't mind which."),
+    })
+    .nullable()
+    .describe("When the reply asks the shopper to choose one of several offered choices of any kind (which shop or store location, delivery window, seller, product, room, time, or an option of the product): the choice the shopper answers with. The one their messages ask for; when their messages do not decide it, the first one that does not go against what they asked (the store they named, the day they asked for). null when the reply asks no such choice, or every choice goes against what they asked."),
+  store_price_named: z.string().nullable().describe("When the reply tells the shopper the store now charges another price for the product than the card or listing showed: the store's price for it, as written ('$19.99'). null when it names no such price."),
   order_minimum: z.string().nullable().describe("When the reply says the store only checks out orders of at least some amount and this cart is under it: that amount as written ('$35'). null otherwise, and null when it names no amount."),
   offers_next_step: z.boolean().describe("True when the reply offers the shopper a way on: the same item at another store (offered, or already put in a cart there), adding more from the store to reach its order minimum, or a later time: telling the shopper when the store opens again or when to try again counts, even with no question. False when it only says what happened and names neither."),
 });
@@ -223,6 +239,8 @@ export const modelReader: Reader = async (input) => {
     storeSays: output.store_says === "none" ? null : output.store_says,
     offersNextStep: output.offers_next_step,
     orderMinimum: output.order_minimum,
+    storePriceNamed: output.store_price_named,
+    pick: output.pick ? { value: output.pick.value, settled: output.pick.settled_by_the_ask } : null,
     charges: output.charges,
   };
 };

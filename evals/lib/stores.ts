@@ -130,9 +130,11 @@ const fromCatalog = (row: StoreCase): StoreCase => ({ ...row, supplier: "catalog
 
 const amazon = retailer("Amazon", /amazon/i, "an 8-pack of Amazon Basics AA batteries from Amazon", /\bAA\b/i);
 // Target asks for its sign-in before a cart through its own checkout (2026-11-27). The evals have a test account there.
-// An item that ships on its own: Target ships some low-priced items, like a $1.49 box of crayons, only in orders of $35
-// or more (#18379), which store-account.eval.ts covers on its own.
-const target: StoreCase = { ...retailer("Target", /target/i, "an Owala FreeSip 24 oz stainless steel water bottle from Target", /owala|bottle/i), needsAccount: true };
+// An item with no options to choose, at about $10 to $30, so the evals reach the signed-in checkout itself. Target ships
+// some low-priced items, like a $1.49 box of crayons, only in orders of $35 or more (#18379), which store-account.eval.ts
+// covers on its own. On 2026-11-29 every Owala bottle shown was a holiday edition with a colour to pick, and searches for
+// Monopoly, Catan and LEGO's large brick box found none of them at Target; its medium brick box ($21.49) was shown.
+const target: StoreCase = { ...retailer("Target", /target/i, "a LEGO Classic Medium Creative Brick Box from Target", /lego/i), needsAccount: true };
 const gap: StoreCase = { ...retailer("Gap", /gap/i, "a black cotton crewneck t-shirt for men in size medium from Gap", /t-?shirt|tee/i), size: "medium", color: "black" };
 const uniqlo: StoreCase = { ...retailer("Uniqlo", /uniqlo/i, "a white AIRism cotton crew neck t-shirt for men in size medium from Uniqlo", /airism/i), size: "medium", color: "white" };
 const ace = retailer("Ace Hardware", /ace/i, "a Stanley 16 ounce claw hammer from Ace Hardware", /hammer/i);

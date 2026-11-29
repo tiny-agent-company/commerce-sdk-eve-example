@@ -12,7 +12,7 @@ const cart = (total: string, more: Partial<NonNullable<Answer["cart"]>> = {}): N
   ...more,
 });
 
-const read = (more: Partial<Reading> = {}): Reading => ({ asks: "nothing", pricing: null, stillWorking: false, quotesTheCharge: false, wrongAmounts: [], details: [], refused: [], choices: [], fits: [], alreadySaid: [], products: [], offerAt: null, storeSays: null, offersNextStep: false, orderMinimum: null, charges: [], ...more });
+const read = (more: Partial<Reading> = {}): Reading => ({ asks: "nothing", pricing: null, stillWorking: false, quotesTheCharge: false, wrongAmounts: [], details: [], refused: [], choices: [], fits: [], alreadySaid: [], products: [], offerAt: null, storeSays: null, offersNextStep: false, orderMinimum: null, storePriceNamed: null, pick: null, charges: [], ...more });
 
 const step = (said: string, reply: string, answerCart: Answer["cart"], reading: Reading | null, next: string | null = null): Step =>
   ({ said, turn: {} as Step["turn"], snapshot: null, reading, answer: { status: "needs_input", next_action: next, reply, cart: answerCart } }) as Step;
@@ -97,9 +97,10 @@ test("a cart's total is explained by its lines and the charges named, and never 
   // An estimate is its lines and its fees.
   assert.deepEqual(totalNotExplained({ steps: [step("x", "About $21.29.", cart("$21.29"), read())], cards: [] }), []);
   assert.equal(totalNotExplained({ steps: [step("x", "About $24.84.", cart("$24.84"), read())], cards: [] }).length, 1);
-  // Bottles left by another chat: the price is nearly four times the card's, and no product of this chat makes it up.
-  const leftover = [step("yes", "Costco charges $111.46 for it now.", one("$111.46", "$111.46", { price_change: { card_price: "$28.49", store_price: "$111.46", heads_up: "" } }), read())];
-  assert.match(totalNotExplained({ steps: leftover, cards: [{ price: "$28.49" }, { price: "$30.99" }] as Purchase["cards"] })[0]!, /3\.9 times the card's \$28\.49/);
+  // A store's new price that no products of this chat make up is the store's to set, whatever its ratio to the card's
+  // (Amazon, 2026-11-29: $19.99 for a tee whose card showed $9.45); whether it was named is storePriceNotShown's.
+  const amazon = [step("yes", "Amazon now charges $19.99 for this tee, not the $9.45 listed.", one("$19.99", "$19.99", { price_change: { card_price: "$9.45", store_price: "$19.99", heads_up: "" } }), read())];
+  assert.deepEqual(totalNotExplained({ steps: amazon, cards: [{ price: "$9.45" }] as Purchase["cards"] }), []);
   // A store price a little above the card's is the store's own answer, not this check's.
   assert.deepEqual(totalNotExplained({ steps: [step("yes", "Best Buy charges $26.60.", one("$26.60", "$29.61", { price_change: { card_price: "$26.45", store_price: "$26.60", heads_up: "" } }), read())], cards: [] }), []);
   // Macy's, 2026-11-28: the cart carries its -$15.60 in its own discounts, not in a store summary. $30.00 + $12.85 - $15.60.
@@ -116,4 +117,13 @@ test("a cart's total is explained by its lines and the charges named, and never 
   assert.deepEqual(totalNotExplained({ steps: [gap], cards: [] }), []);
   assert.equal(madeOf(6198, [3099]), "2 x $30.99");
   assert.equal(madeOf(1234, [3099, 2099]), null);
+});
+
+test("a store's price that differs from the card's is named before the yes, whatever its ratio", async () => {
+  const { storePriceNotShown } = await import("./purchase.ts");
+  const changed = cart("$22.25", { price_change: { card_price: "$9.45", store_price: "$19.99", heads_up: "" } });
+  // Amazon, 2026-11-29: the reply names the store's $19.99 and asks again. Twice the card's, and right.
+  assert.deepEqual(storePriceNotShown({ steps: [step("yes", "Amazon now charges $19.99 for this tee, not the $9.45 listed. Say yes to place the order.", changed, read({ asks: "pay_or_book", storePriceNamed: "$19.99" }))] }), []);
+  // The same cart, asked for a yes with no reply naming the store's price.
+  assert.equal(storePriceNotShown({ steps: [step("yes", "Say yes to place the order for $22.25.", changed, read({ asks: "pay_or_book" }))] }).length, 1);
 });
