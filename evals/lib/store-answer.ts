@@ -28,7 +28,8 @@ export type StoreAnswerKind =
   | "no test account at this store"
   | "the store was slow to price"
   | "the store's checkout is closed for now"
-  | "the item is no longer available";
+  | "the item is no longer available"
+  | "the cart is under the store's order minimum";
 
 export interface StoreAnswer {
   what: StoreAnswerKind;
@@ -43,7 +44,7 @@ export interface AnswerFacts {
   code: string | null;
   reply: string;
   /** What the reply says the store answered, as its reading by a model has it (lib/reply-reader.ts), when there is one. */
-  said?: "out_of_stock" | "price_differs" | "no_availability" | "checkout_closed" | "no_longer_available" | null;
+  said?: "out_of_stock" | "price_differs" | "no_availability" | "checkout_closed" | "no_longer_available" | "order_minimum" | null;
   /** True when the reply offers the shopper a way on: the same item at another store, or a later time to try (its reading). */
   offersNextStep?: boolean;
   /** True for a flight, a room, a car, a table, a class, a ticket or an event: what runs out there is seats, not stock. */
@@ -111,7 +112,7 @@ const CLOSED_CODE = /^(checkout_closed|store_closed)$/;
 const OWN_READING_CODE = /^(product_not_found|off_product_page)$/;
 
 /**
- * The store's own answer "closed for now" or "no longer available", or null. Read from the stop code first, then from the
+ * The store's own answer "closed for now", "no longer available" or "under the store's order minimum", or null. Read from the stop code first, then from the
  * reply's reading. A way on must be offered, as the reply's reading says; with no reading, a closed code alone counts.
  */
 export function closedOrGoneOf(facts: Pick<AnswerFacts, "code" | "reply" | "said" | "offersNextStep">): StoreAnswer | null {
@@ -120,6 +121,10 @@ export function closedOrGoneOf(facts: Pick<AnswerFacts, "code" | "reply" | "said
   if (CLOSED_CODE.test((facts.code ?? "").toLowerCase()) && wayOn !== false) return { what: "the store's checkout is closed for now", read_from: "the answer's fields", said };
   if (facts.said === "checkout_closed" && wayOn) return { what: "the store's checkout is closed for now", read_from: "the reply's words", said };
   if (facts.said === "no_longer_available" && wayOn && !OWN_READING_CODE.test((facts.code ?? "").toLowerCase())) return { what: "the item is no longer available", read_from: "the reply's words", said };
+  // A cart under the store's own order minimum (Target ships some $1.49 items only in orders of $35 or more, #18379):
+  // the store's answer once Agentcard says so and offers a way on, such as adding more from the store or another store.
+  if (/^order_minimum$/.test((facts.code ?? "").toLowerCase()) && wayOn !== false) return { what: "the cart is under the store's order minimum", read_from: "the answer's fields", said };
+  if (facts.said === "order_minimum" && wayOn) return { what: "the cart is under the store's order minimum", read_from: "the reply's words", said };
   return null;
 }
 

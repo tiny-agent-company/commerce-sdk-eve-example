@@ -791,10 +791,11 @@ export async function shop(t: EveEvalContext, row: StoreCase, goal: "cart" | "ch
       // to do, which is Agentcard's to fix (another store with the same item, or when the store opens again).
       // A stop that is Agentcard's own reading of the page (it did not find the product there) is told as itself.
       const ownReading = /^(product_not_found|off_product_page)$/.test(code ?? "");
-      const stuck = !ownReading && (/^(checkout_closed|store_closed)$/.test(code ?? "") || storeSays === "checkout_closed" || storeSays === "no_longer_available");
+      const stuck = !ownReading && (/^(checkout_closed|store_closed|order_minimum)$/.test(code ?? "") || storeSays === "checkout_closed" || storeSays === "no_longer_available" || storeSays === "order_minimum");
+      const what = storeSays === "no_longer_available" ? "the item is no longer available" : storeSays === "order_minimum" || code === "order_minimum" ? "the cart is under the store's order minimum" : "the store's checkout is closed for now";
       if (!purchase.storeAnswer)
         purchase.stopped = stuck
-          ? `${storeSays === "no_longer_available" ? "the item is no longer available" : "the store's checkout is closed for now"}, and Agentcard offered no way on: no other store with the same item, and no time to try again${code ? ` (${code})` : ""}. Agentcard said: ${short(answer.reply)}`
+          ? `${what}, and Agentcard offered no way on: no other store with the same item, nothing more to add, and no time to try again${code ? ` (${code})` : ""}. Agentcard said: ${short(answer.reply)}`
           : `Agentcard stopped with "${answer.status}"${code ? ` (${code})` : ""} before ${goal === "cart" ? "a cart existed" : "the purchase was ready to pay"}: ${short(answer.reply)}`;
       return purchase;
     }
