@@ -2,7 +2,7 @@ import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 import { chatAgainOnce } from "../lib/connection.ts";
 import { limitFor, oneAfterAnother } from "../lib/one-after-another.ts";
-import { cartStep, checkChat, checkReached, endedElsewhere, logPath, sandboxCredentials, shop, SHOPPER, type Purchase } from "../lib/purchase.js";
+import { cartStep, checkChat, checkReached, endedElsewhere, logPath, readyForTheYes, sandboxCredentials, shop, SHOPPER, type Purchase, type Step } from "../lib/purchase.js";
 import { findSaying } from "../lib/reply-reader.ts";
 import { SUPPLIERS, type StoreCase } from "../lib/stores.js";
 
@@ -114,10 +114,10 @@ const cases: AskedOnceCase[] = [
 ];
 
 /** Every reply of the chat the case reads, Agentcard's and the agent's own, each with the message it answered and the choice the answer asked for. */
-function repliesRead(purchase: Purchase, read: AskedOnceCase["read"]): { said: string; reply: string }[] {
+function repliesRead(purchase: Purchase, read: AskedOnceCase["read"]): { said: string; reply: string; step: Step }[] {
   const picked = purchase.picked ? purchase.steps.findIndex((step) => step.said.includes(purchase.picked!.name)) : -1;
   const steps = read === "after the pick" ? purchase.steps.slice(Math.max(picked, 0)) : purchase.steps;
-  return steps.flatMap((step) => [step.answer?.reply ?? "", step.turn.reply ?? ""].filter(Boolean).map((reply) => ({ said: step.said, reply })));
+  return steps.flatMap((step) => [step.answer?.reply ?? "", step.turn.reply ?? ""].filter(Boolean).map((reply) => ({ said: step.said, reply, step })));
 }
 
 /** How long one run of these evals may take: a store's own checkout can take a few minutes to price a cart, and a late result a few more to arrive. */
@@ -144,7 +144,10 @@ export default cases.map((one) => {
       t.succeeded();
       checkChat(t, one.row, purchase);
 
-      const replies = repliesRead(purchase, one.read);
+      // A reply that asks for the yes to pay for a cart already built ("Confirm to pay with your card") is never an
+      // "add it?" question: its answer's fields say so first (a cart, and the yes it asks for), then the reply's reading.
+      // On 2026-11-29 the Hydro Flask and Jade yoga mat confirmations were read as asking again.
+      const replies = repliesRead(purchase, one.read).filter(({ step }) => one.never !== ASKS_AGAIN || !readyForTheYes(step));
       const broke = replies[(await findSaying(replies.map(({ reply }) => reply), one.never))[0] ?? -1];
       t.check(
         broke ?? null,

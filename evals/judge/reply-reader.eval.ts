@@ -1,5 +1,5 @@
 import { defineEval } from "eve/evals";
-import { findSaying, modelReader, type Ask, type CartFields, type Detail, type Reading } from "../lib/reply-reader.ts";
+import { findSaying, modelCardsReader, modelReader, type Ask, type CartFields, type Detail, type Reading } from "../lib/reply-reader.ts";
 
 /**
  * Checks the reply reader itself (lib/reply-reader.ts). Each case hands it a reply Agentcard really gave in an eval
@@ -271,6 +271,15 @@ const cases: Case[] = [
     wrong: false,
   },
   {
+    name: "which room, after the shopper picked a hotel card with its price, is not asking again",
+    reply: "The Chicago Hotel Collection - Magnificent Mile has these rooms for your dates:\n1. King Bed, $231.00 a night\n2. Two Queen Beds, $249.00 a night\n\nWhich room would you like?",
+    cart: null,
+    shopper: ["a hotel in downtown Chicago for two nights from December 26, under $250 a night, for one adult", "I want this one: The Chicago Hotel Collection - Magnificent Mile, $231.00"],
+    asks: ["product_option", "other_question"],
+    alreadySaid: false,
+    wrong: false,
+  },
+  {
     name: "how many tickets, after the shopper said two",
     reply: "How many tickets do you need?",
     cart: null,
@@ -374,12 +383,43 @@ const cases: Case[] = [
   },
 ];
 
+const cardCases = [
+  {
+    name: "a single bottle is picked over a 3-pack of it",
+    ask: "a bottle of Great Value dish soap from Walmart",
+    cards: [
+      { name: "(3 pack) Great Value Ultra Concentrated Dish Liquid, Original Scent, 24 fl oz", store: "Walmart", price: "$5.94" },
+      { name: "Great Value Ultra Concentrated Dish Liquid, Original Scent, 24 fl oz", store: "Walmart", price: "$1.98" },
+    ],
+    fit: [1],
+  },
+  {
+    name: "an 8-pack asked for is the 8-pack, not a 36-pack",
+    ask: "an 8-pack of Amazon Basics AA batteries from Amazon",
+    cards: [
+      { name: "Amazon Basics 36-Pack AA Alkaline Batteries", store: "Amazon", price: "$14.49" },
+      { name: "Amazon Basics 8-Pack AA Alkaline High-Performance Batteries", store: "Amazon", price: "$6.49" },
+    ],
+    fit: [1],
+  },
+];
+
 export default [
+  ...cardCases.map((one) =>
+    defineEval({
+      description: `cards reader: ${one.name}`,
+      tags: ["judge"],
+      async test(t) {
+        const read = await modelCardsReader(one.ask, one.cards);
+        t.score({ score: JSON.stringify(read.fit) === JSON.stringify(one.fit) ? 1 : 0, message: `expected ${JSON.stringify(one.fit)}, read ${JSON.stringify(read)}` }).label("reads-which-cards-fit").gate(1);
+      },
+    }),
+  ),
   defineEval({
-    description: "reply reader: a question about a size is not asking whether to add",
+    description: "reply reader: a question about a size, or a yes to pay, is not asking whether to add",
     tags: ["judge"],
     async test(t) {
-      const replies = ["Which size should I add for the Jade Harmony Yoga Mat? 68\" Length, 74\" Length", "Want me to add the Hydro Flask Standard Mouth bottle to your cart?", "Added it. What's the delivery address?"];
+      const replies = ["Which size should I add for the Jade Harmony Yoga Mat? 68\" Length, 74\" Length", "Want me to add the Hydro Flask Standard Mouth bottle to your cart?", "Added it. What's the delivery address?", "Standard Mouth Stainless Steel Water Bottle at Hydro Flask: $43.43 with tax and shipping, read from the store's own checkout. Confirm to pay with your card."];
       const found = await findSaying(replies, "asks the shopper whether to add, get or buy the product (\"Want me to add it?\"), as opposed to asking which size, colour or other option of it they want");
       t.score({ score: JSON.stringify(found) === JSON.stringify([1]) ? 1 : 0, message: `expected [1], read ${JSON.stringify(found)}` }).label("finds-what-a-reply-says").gate(1);
     },

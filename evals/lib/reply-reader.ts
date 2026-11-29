@@ -140,6 +140,7 @@ const Shape = z.object({
         question: z.string().describe("The question, copied as the reply asks it, ending with its question mark."),
         value_given: z.string().describe("The value the shopper's messages already gave for it."),
         kind: z.enum(["asks_for_the_value", "asks_to_confirm"]).describe("asks_for_the_value: it asks the shopper to say the value (which size, how many). asks_to_confirm: it states the value and asks for a yes or no ('Do you want it at 7:00 PM?')."),
+        from_a_picked_card: z.boolean().describe("True when the value only appears in the shopper's messages as part of a product card they picked, such as its name or its price copied back ('I want this one: the hotel, $231.00'). That picks the product, and is no choice of its options: a card's price is not a room, a size or a time the shopper chose."),
       }),
     )
     .describe("Each question that asks the shopper to choose or give a value their messages already gave, such as a size they named or how many tickets they asked for. Leave out every sentence that is not a question, every question that asks the shopper to confirm a choice they made, and every question about something they asked for that the reply says cannot be had."),
@@ -212,7 +213,7 @@ export const modelReader: Reader = async (input) => {
     refused: output.refused.map((one) => ({ detail: one.detail, reasonGiven: one.reason_given })),
     choices: output.choices,
     fits: output.fits,
-    alreadySaid: output.already_said.filter((one) => one.kind === "asks_for_the_value" && one.question.trim().endsWith("?")).map((one) => `${one.question} (the shopper already gave ${one.value_given})`),
+    alreadySaid: output.already_said.filter((one) => one.kind === "asks_for_the_value" && !one.from_a_picked_card && one.question.trim().endsWith("?")).map((one) => `${one.question} (the shopper already gave ${one.value_given})`),
     products: output.products.map((product) => ({ number: product.number, name: product.name, store: product.store, fitsTheAsk: product.fits_the_ask })),
     offerAt: output.offer_at,
     storeSays: output.store_says === "none" ? null : output.store_says,
@@ -264,10 +265,70 @@ export async function findSaying(replies: readonly string[], what: string): Prom
     const { output } = await generateText({
       model: anthropic("claude-sonnet-5"),
       output: Output.object({ schema: z.object({ saying: z.array(z.number().int()).describe("The numbers of the replies that say it. Empty when none does.") }) }),
-      system: "You read replies of a shopping assistant to a shopper. You say which replies say a given thing, by meaning, in any words. A reply that only mentions a topic does not say the thing; a question about a choice the product has is not a question about whether to add it.",
+      system: "You read replies of a shopping assistant to a shopper. You say which replies say a given thing, by meaning, in any words. A reply that only mentions a topic does not say the thing; a question about a choice the product has is not a question about whether to add it; and a yes to pay for or place a cart already built ('Confirm to pay with your card') is never a question about whether to add it.",
       prompt: `The thing: a reply that ${what}\n\nThe replies:\n${replies.map((reply, index) => `${index + 1}. ${short(reply).slice(0, 1500)}`).join("\n")}`,
     });
     return output.saying.map((number) => number - 1).filter((index) => index >= 0 && index < replies.length);
   };
   return ask().catch(() => ask());
+}
+
+/** Which cards are exactly what the shopper asked for, by their index, and which one is the closest when none is. */
+export interface CardsReading {
+  fit: number[];
+  closest: number | null;
+}
+
+export type CardsReader = (ask: string, cards: readonly { name: string; store: string | null; price: string | null }[]) => Promise<CardsReading>;
+
+/**
+ * Reads the cards a search showed against the shopper's own ask, the way a person choosing among them would: which are
+ * exactly what they asked for (a single bottle, not a 3-pack of it; the size or the count they named), and which is the
+ * closest when none is. Read by the same model as every reply, never by matching words or by the cards' order: on
+ * 2026-11-29 the evals' shopper took "(3 pack) Great Value … Dish Liquid" for "a bottle of Great Value dish soap", and
+ * Agentcard rightly carted the 3-pack it was given.
+ */
+export const modelCardsReader: CardsReader = async (ask, cards) => {
+  if (cards.length === 0) return { fit: [], closest: null };
+  const { output } = await generateText({
+    model: anthropic("claude-sonnet-5"),
+    output: Output.object({
+      schema: z.object({
+        fit: z.array(z.number().int()).describe("The numbers of the cards that are exactly what the shopper asked for: the product, in the count, pack, size or amount their words name. Empty when none is."),
+        closest: z.number().int().nullable().describe("The number of the card closest to what the shopper asked for, when none fits exactly; null when none is even close."),
+      }),
+    }),
+    system: "You read product cards a shopping search showed, against what the shopper asked for, as the shopper would choose among them. Read each card's name for its product, count, pack, size and amount. A pack of several is not one of them, and one is not a pack. Judge only by what the card's name says.",
+    prompt: `What the shopper asked for: ${ask}\n\nThe cards:\n${cards.map((card, index) => `${index + 1}. ${card.name} | ${card.store ?? "no store"} | ${card.price ?? "no price"}`).join("\n")}`,
+  });
+  const valid = (n: number) => n >= 1 && n <= cards.length;
+  return { fit: output.fit.filter(valid).map((n) => n - 1), closest: output.closest !== null && valid(output.closest) ? output.closest - 1 : null };
+};
+
+let cardsReader: CardsReader = modelCardsReader;
+const cardsCache = new Map<string, Promise<CardsReading>>();
+
+/** Replaces the cards reader, for tests. Returns the one it replaced. */
+export function useCardsReader(next: CardsReader): CardsReader {
+  const before = cardsReader;
+  cardsReader = next;
+  cardsCache.clear();
+  return before;
+}
+
+/** Reads the cards once per ask and set of cards. A reader that fails twice gives null, and the cards' own checks decide. */
+export async function readCards(ask: string, cards: readonly { name: string; store: string | null; price: string | null }[], note: (line: string) => void = () => {}): Promise<CardsReading | null> {
+  const key = JSON.stringify([ask, cards.map((card) => [card.name, card.store, card.price])]);
+  let reading = cardsCache.get(key);
+  if (!reading) {
+    reading = cardsReader(ask, cards).catch(() => cardsReader(ask, cards));
+    cardsCache.set(key, reading);
+  }
+  try {
+    return await reading;
+  } catch (error) {
+    cardsCache.delete(key);
+    note(`the cards could not be read (${error instanceof Error ? error.message.slice(0, 160) : String(error)}), so the first card that passes the checks is picked`);
+    return null;
+  }
 }
