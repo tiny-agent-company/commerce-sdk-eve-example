@@ -560,7 +560,9 @@ export async function shop(t: EveEvalContext, row: StoreCase, goal: "cart" | "ch
     session = turn.session;
     const answer = lastAnswer(turn) as Answer | null;
     // Earlier totals and the picked card's price, which a reply may compare against.
-    const earlier = [...new Set([...purchase.steps.map((one) => one.answer?.cart?.total).filter((total): total is string => Boolean(total)), ...(purchase.picked?.price ? [purchase.picked.price] : [])])];
+    // Each earlier cart's total and the most its card was held for: "above the $17.69 you approved" names the earlier
+    // most (Parts Town, 2026-11-29), never a wrong amount.
+    const earlier = [...new Set([...purchase.steps.flatMap((one) => [one.answer?.cart?.total, one.answer?.cart?.max_charge]).filter((amount): amount is string => Boolean(amount)), ...(purchase.picked?.price ? [purchase.picked.price] : [])])];
     const shopper = [...purchase.steps.map((one) => one.said), message];
     const choiceField = answer?.choice?.groups.map((group) => ({ name: group.name, options: group.options.map(valueOf) }));
     const reading = answer && buyCalls(turn).length > 0 ? await readReply({ reply: answer.reply, cart: answer.cart, nextAction: answer.next_action, earlier, shopper, ...(choiceField?.length ? { choiceField } : {}) }, (line) => t.log(line)) : null;
@@ -1037,8 +1039,10 @@ export function totalNotExplained(purchase: Pick<Purchase, "steps" | "cards">): 
     // The discount from the store's own summary, else the sum of the cart's own discounts and coupons, else those of the
     // app's own cart (the snapshot), where Macy's carries its sale (2026-11-29).
     const rawDiscounts = step.snapshot?.carts.at(-1)?.discounts ?? [];
+    // A store summary that shows no discount, or a discount of $0.00, falls back to the cart's own discounts.
+    const summaryDiscount = cents(cart.breakdown?.discount ?? null);
     const discountField =
-      cents(cart.breakdown?.discount ?? null) ??
+      (summaryDiscount ? summaryDiscount : null) ??
       (cart.discounts?.length ? cart.discounts.reduce((sum, discount) => sum + Math.abs(discount.amount_cents), 0) : null) ??
       (rawDiscounts.length ? rawDiscounts.reduce((sum, discount) => sum + Math.abs(discount.amountCents ?? discount.amount_cents ?? 0), 0) : null);
     const change = cart.price_change;
