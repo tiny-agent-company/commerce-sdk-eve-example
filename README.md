@@ -85,6 +85,7 @@ The store-account evals need `EVAL_SHOPPER_ID=evals-store-accounts`: the store t
 | [`evals/lib/connection.ts`](evals/lib/connection.ts) | A dropped connection is retried once, and a message is never sent twice. |
 | [`evals/lib/outcome.ts`](evals/lib/outcome.ts) | The kinds a run ends as, and how the runs of one eval are counted together. |
 | [`evals/buy/real.eval.ts`](evals/buy/real.eval.ts) | Real asks that did not get a good answer, loaded from a private Braintrust dataset when the evals run. See [Real asks that failed](#real-asks-that-failed). |
+| [`evals/buy/reader.eval.ts`](evals/buy/reader.eval.ts) | The search reader on the golden set, scored field by field, loaded from a private Braintrust dataset when the evals run. See [The search reader on the golden set](#the-search-reader-on-the-golden-set). |
 | [`evals/judge/calibration.eval.ts`](evals/judge/calibration.eval.ts) | Checks the judge itself with made-up answers whose faults are known. |
 | [`evals/lib/buy.ts`](evals/lib/buy.ts) | Reads the cards the shopper saw and runs the checks. |
 | [`evals/lib/judge.ts`](evals/lib/judge.ts) | The judge: a model that reads every card against every requirement of the ask. |
@@ -333,6 +334,14 @@ It needs Node 24. It prints numbers only, never a shopper's words, and ends with
 | `REAL_ASKS_CARDS_FIELD` | no | The key under a stored turn that holds its cards, if the backend names it something other than `cards`. |
 
 Run it once a day after 12:00 UTC, so that a follow-up sent in the twelve hours after midnight is in.
+
+### The search reader on the golden set
+
+[`evals/buy/reader.eval.ts`](evals/buy/reader.eval.ts) scores Agentcard's search reader, the step that reads each shopper message before a search, on the golden set: messages whose right reading a person settled. It replaces the nightly ask labels job in the Agentcard monorepo, with the same scoring ([`evals/lib/reader-score.ts`](evals/lib/reader-score.ts)).
+
+The golden asks are real shoppers' words with personal details removed, so they live in the Braintrust dataset "Reader golden set" in the project "Buy evals" and never here. The Agentcard monorepo copies them there from its labels table (`scripts/golden-labels/copy-to-braintrust.sh`), after any edit to the labels.
+
+Each run reads every golden ask through `POST /buy/v1/evals/read-ask`, which answers only the internal test company's sandbox client, and scores nine fields, exact, intent, items, product, brand, store, count, details and price limit, for the asks about products and for all of them. Each share is a score on the eval's one Braintrust row, with the label ids of the asks it missed. A field fails the eval when it falls more than 3 points below the last run of the same golden set, which each run appends to the Braintrust dataset "Reader scores"; the first run of a set, and the one after a label changes, fails nothing. An ask that gets no reading after a retry fails the eval. Without `BRAINTRUST_API_KEY`, with an empty golden set, or with a client the endpoint refuses, the eval skips and says why. Slack shows the shares and the field that fell, never an ask.
 
 ### Scheduled runs on Modal
 
