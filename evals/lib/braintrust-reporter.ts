@@ -75,6 +75,11 @@ export function braintrustReporter(config: { projectName: string }): EvalReporte
           ...(outcome.broke ? { run_broke: outcome.broke } : {}),
           ...(outcome.card_source ? { card_source: outcome.card_source } : {}),
           tools_called: result.result.derived.toolCalls.map((call) => call.name),
+          // What a score kept beside its number, such as the label ids a reader field missed (evals/buy/reader.eval.ts), by the score's name.
+          ...(() => {
+            const details = Object.fromEntries(result.assertions.filter((a) => a.metadata && Object.keys(a.metadata).length > 0).map((a) => [a.key ?? a.name, a.metadata]));
+            return Object.keys(details).length ? { score_details: details } : {};
+          })(),
           did_not_pass: failedChecks(result.assertions).map((assertion) => ({ check: assertion.key ?? assertion.name, score: assertion.score, needs: assertion.threshold, why: assertion.message })),
         },
       });
